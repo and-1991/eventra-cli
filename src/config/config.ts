@@ -338,6 +338,8 @@ async function writeRegularFile(filePath: string, content: string, mode: number,
   try {
     // "wx": fails instead of following anything already at the temporary name
     await fs.writeFile(tmpPath, content, { mode, flag: "wx" });
+    // the mode of writeFile is cut by the umask (022 would turn a kept 664 into 644): set it exactly
+    await fs.chmod(tmpPath, mode).catch(() => undefined);
     await fs.rename(tmpPath, filePath);
   } catch (err) {
     // a failed cleanup must not hide the error that matters
