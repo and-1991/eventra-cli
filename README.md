@@ -77,7 +77,7 @@ const scope = tracker.withUser(userId);
 scope.track("invoice.paid");
 ```
 
-A scope from `withUser()` counts like the SDK itself when it is called directly or kept in a variable whose type is known. A scope stored on an untyped object (`req.tracker = tracker.withUser(id)`, then `req.tracker.track("x")`) is not followed: call `withUser()` where you track.
+A scope from `withUser()` or `withRequest()` counts like the SDK itself when it is called directly or kept in a variable whose type is known. A scope stored on an untyped object (`req.tracker = tracker.withUser(id)`, then `req.tracker.track("x")`) is not followed: call `withUser()` or `withRequest()` where you track.
 
 The SDK loaded with `require` is read the same way, in `.js`, `.cjs` and `.ts` files: `const { Eventra } = require("@eventra_dev/eventra-sdk")`, `const Eventra = require("@eventra_dev/eventra-sdk").Eventra`, or `const sdk = require("@eventra_dev/eventra-sdk"); new sdk.Eventra(...)`. The specifier has to be a string; `require(name)` is not followed.
 
@@ -306,7 +306,7 @@ Text from the scanned repository and from the server (file names, event names, s
 
 Compares config with the current scan (events + wrappers). Exit code `1` on drift. Files with syntax errors and rejected event names are listed in notes, as for `sync`. When files were skipped, known events that were not found are not reported as removed (they cannot be verified) and the skipped files are listed.
 
-When the code calls the SDK's `track()` but no call can carry a user id (none passes `userId`, a spread or an options variable) and nothing calls `identify()` or `withUser()`, `check` prints one tip: the dashboard cannot count users without them. It is never a failure, `--strict` included, and it disappears as soon as one call may pass a user.
+When the code calls the SDK's `track()` but no call can carry a user id (none passes `userId`, a spread or an options variable) and nothing calls `identify()`, `withUser()` or `withRequest()`, `check` prints one tip: the dashboard cannot count users without them. It is never a failure, `--strict` included, and it disappears as soon as one call may pass a user.
 
 `check` prints `All good` only when the events match **and** the scan was clean. If the events match but something was skipped, has a syntax error, was rejected or is a dynamic name it could not resolve, it prints `No drift, but the scan was not clean: ...` instead. The exit code is still `0` for that, so an existing pipeline does not start failing; `eventra check --strict` exits `1` on any of them, and on a file over the size limit. Use `--strict` in CI.
 
@@ -572,7 +572,7 @@ Two test layers, **1490 unit tests + 14 e2e fixtures + 3 `check` exit-code scena
 
 **100% statement/branch/function/line coverage** (v8 provider, `pnpm test:coverage`), enforced via a `coverage.thresholds` block in `vitest.config.ts` so a regression fails the build instead of silently slipping under 100%. This measures the vitest unit layer only; the e2e/`check`/`watch` fixtures run against the compiled `dist/` binary via `tsx tests/run.ts` and aren't coverage-instrumented. A handful of genuinely unreachable defensive branches (TS-internal invariants — e.g. an aliased import symbol is always fully resolved before its own declarations are ever inspected — that don't hold a second outcome in practice) are marked with `/* v8 ignore */`, with an inline comment explaining why, rather than tested.
 
-**Mutation testing** (`pnpm test:mutation`, Stryker, list in `stryker.conf.json`) covers the files that decide what counts as an event: `src/analysis/sdk/isEventraTrackCall.ts` (only the real SDK class and its `withUser()` scope), the built-in SDK sink, the `check` tip and the scanner's identity counts, besides the detection and config code listed there. Code that is unreachable for v8 is excluded for Stryker too. Tests that call `process.chdir()` are skipped under Stryker (`vitest.stryker.config.ts`), since its worker threads do not support it.
+**Mutation testing** (`pnpm test:mutation`, Stryker, list in `stryker.conf.json`) covers the files that decide what counts as an event: `src/analysis/sdk/isEventraTrackCall.ts` (only the real SDK class and its `withUser()` and `withRequest()` scopes), the built-in SDK sink, the `check` tip and the scanner's identity counts, besides the detection and config code listed there. Code that is unreachable for v8 is excluded for Stryker too. Tests that call `process.chdir()` are skipped under Stryker (`vitest.stryker.config.ts`), since its worker threads do not support it.
 
 **Unit tests (vitest)** - 79 test files covering core modules:
 
@@ -600,7 +600,7 @@ Two test layers, **1490 unit tests + 14 e2e fixtures + 3 `check` exit-code scena
 | `dynamic event reporter` | Dynamic vs. static call classification, end-to-end `registerDynamicEventReporter` invocation |
 | `load plugins` | Trusted-specifier allowlist (`^@eventra_dev\/cli-plugin-[a-z0-9]+(?:-[a-z0-9]+)*$`), accepted/rejected plugin shapes |
 | `Nuxt auto-import compatibility` | Ambient `declare const x: typeof import(...)` shape resolution - a hand-written fixture; a real `nuxt prepare` project was also verified manually, but that check is not automated |
-| `wrapper rest tuple` | `function track(...[event, props])`: the name at its place in the tuple (after other parameters, with a hole, through a local `const`, an object pattern inside the tuple, another wrapper), and what is not followed: a nested `...rest` in the tuple, an array pattern in it, a name that is not one of the tuple's |
+| `wrapper rest tuple` | `function track(...[event, props])`: the name at its place in the tuple (after other parameters, with a hole, through a local `const`, an object pattern inside the tuple, another wrapper), and what is not followed: a nested `...rest` in the tuple, an array pattern in it, a name that is not one of the tuple's. A call that sends such a name is listed as a dynamic event name with the cause `pattern`, because the calls of that function are not read |
 | `nested const objects` | `E.A.name` through a `const` object (any depth, `as const`, element access, imported, re-exported, renamed through another `const`), and what stays dynamic: `let`, a value from a call, a missing or computed key, a spread of an unknown object, constants that refer back to each other |
 | `property propagation` | Direct/optional/nested property access, destructured/aliased/nested-destructured params, element access, enum member access (same-file and cross-file), wrapper detection surviving a cast/non-null assertion, and direct object-literal payloads to `track()` staying ignored (including when cast) |
 | `send()` | Endpoint trust-on-first-use (TOFU): default-trusted, blocked-until-approved, approve-then-persists, re-block-on-change, env-var-bypasses-approval, an approval committed in `eventra.local.json` ignored |

@@ -317,6 +317,9 @@ function declaredTypeRulesOutEventra(receiver: ts.Expression, checker: ts.TypeCh
   return declared !== undefined && !typeLooksLikeEventra(declared, checker);
 }
 
+/** The calls that return an `EventraScope`, whose `track()` sends like the tracker it came from. */
+const SCOPE_METHODS = new Set(["withUser", "withRequest"]);
+
 function isEventraReceiverExpression(
   receiver: ts.Expression,
   checker: ts.TypeChecker,
@@ -334,12 +337,12 @@ function isEventraReceiverExpression(
     return isEventraNewExpression(receiver, checker);
   }
 
-  // `tracker.withUser(id).track(...)`: the scope sends like the tracker it came from, also when the tracker's
+  // `tracker.withUser(id).track(...)` or `tracker.withRequest(req, id).track(...)`: the scope sends like the tracker it came from, also when the tracker's
   // type is lost (`let tracker: any`, a getter that creates it on first use)
   if (
     ts.isCallExpression(receiver) &&
     (ts.isPropertyAccessExpression(receiver.expression) || ts.isPropertyAccessChain(receiver.expression)) &&
-    receiver.expression.name.text === "withUser" &&
+    SCOPE_METHODS.has(receiver.expression.name.text) &&
     // Stryker disable next-line ArithmeticOperator: equivalent, the walk goes down a finite expression and ends anyway
     isEventraReceiverExpression(receiver.expression.expression, checker, hops + 1)
   ) {
@@ -437,9 +440,9 @@ export function trackNameArgument(call: ts.CallExpression): number {
   return isTrackDotCall(call.expression) ? 1 : 0;
 }
 
-const IDENTITY_METHODS = new Set(["identify", "withUser"]);
+const IDENTITY_METHODS = new Set(["identify", "withUser", "withRequest"]);
 
-/** `instance.identify(...)` or `instance.withUser(...)` where instance is Eventra from @eventra_dev/eventra-sdk. */
+/** `instance.identify(...)`, `instance.withUser(...)` or `instance.withRequest(...)` where instance is Eventra from @eventra_dev/eventra-sdk. */
 export function isEventraSdkIdentityCall(call: ts.CallExpression, checker: ts.TypeChecker): boolean {
   const expr = call.expression;
   let receiver: ts.Expression | undefined;

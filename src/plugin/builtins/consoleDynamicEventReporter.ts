@@ -22,6 +22,7 @@ const CAUSE_TEXT: Readonly<Record<string, string>> = {
   template: "a template string with a part that is not known",
   call: "the result of a call",
   expression: "an expression that is not a plain value",
+  pattern: "a parameter taken apart by an array pattern or a rest inside a tuple, which this scan does not follow: the calls of this function are not read",
   callback: "a parameter of a callback given to forEach, map, an event listener and the like: its values are not in the code",
 };
 

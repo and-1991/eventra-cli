@@ -54,6 +54,7 @@ describe("isEventraSdkIdentityCall", () => {
     ["withUser()", `${SDK}tracker.withUser("u1");`],
     ["an element access", `${SDK}tracker["identify"]("u1");`],
     ["an optional call", `${SDK}tracker?.withUser("u1");`],
+    ["withRequest()", `${SDK}tracker.withRequest(req, "u1");`],
   ])("finds %s on the SDK", (_label, code) => {
     expect(lastCall({ "a.ts": code }, isEventraSdkIdentityCall)).toBe(true);
   });
@@ -91,6 +92,28 @@ describe("track() through withUser()", () => {
     ["an optional chain", `${SDK}tracker?.withUser("u").track("x");`],
   ])("is an SDK track call through %s", (_label, code) => {
     expect(lastCall({ "a.ts": code }, isEventraSdkTrackCall)).toBe(true);
+  });
+
+  it.each([
+    ["a typed tracker", `${SDK}tracker.withRequest(req, "u1").track("x");`],
+    ["a request only", `${SDK}tracker.withRequest(req).track("x");`],
+    ["an optional chain", `${SDK}tracker?.withRequest(req).track("x");`],
+    ["a variable holding the scope", `${SDK}const scope = tracker.withRequest(req, "u");\nscope.track("x");`],
+    [
+      "a tracker typed any and assigned later",
+      `import { Eventra } from "@eventra_dev/eventra-sdk";\nlet tracker: any;\ntracker = new Eventra({ apiKey: "k" });\ntracker.withRequest(req, "u").track("x");`,
+    ],
+  ])("is an SDK track call through withRequest() on %s", (_label, code) => {
+    expect(lastCall({ "a.ts": code }, isEventraSdkTrackCall)).toBe(true);
+  });
+
+  it("is not when withRequest() belongs to another object", () => {
+    expect(
+      lastCall(
+        { "a.ts": `const other: any = { withRequest: () => ({ track() {} }) };\nother.withRequest(req).track("x");` },
+        isEventraSdkTrackCall,
+      ),
+    ).toBe(false);
   });
 
   it("is not when the chain goes through another method of the tracker", () => {

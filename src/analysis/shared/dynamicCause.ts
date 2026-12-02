@@ -12,7 +12,7 @@ import { unwrapExpression } from "./utils";
 export type DynamicKind = "wrapper" | "unresolved";
 
 /** Why an unresolved name is not known; `parameter` is the cause of a wrapper's call. */
-export type DynamicCause = "parameter" | "env" | "variable" | "template" | "call" | "expression" | "callback";
+export type DynamicCause = "parameter" | "env" | "variable" | "template" | "call" | "expression" | "callback" | "pattern";
 
 export interface DynamicClassification {
   readonly kind: DynamicKind;
@@ -51,6 +51,25 @@ function isInlineCallbackParameter(declaration: ts.Declaration): boolean {
   const callee = call.expression;
   const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : undefined;
   return name !== undefined && CALLBACK_APIS.has(name);
+}
+
+/**
+ * A name taken out of a parameter's array pattern that the scan cannot follow into the callers: a `...rest` inside
+ * a tuple (`...[first, ...others]`), an array pattern nested in another, or an array pattern on a parameter that
+ * is not a rest (`function track([event])`). Only the names of a rest parameter's own tuple (`...[event, props]`)
+ * are followed, so for these nothing reads what the callers pass.
+ */
+function isUnfollowableArrayBinding(declaration: ts.Declaration): boolean {
+  let node: ts.Node = declaration;
+  while (ts.isBindingElement(node)) {
+    const pattern: ts.Node = node.parent;
+    if (ts.isArrayBindingPattern(pattern)) {
+      const owner = pattern.parent;
+      if (node.dotDotDotToken || !ts.isParameter(owner) || !owner.dotDotDotToken) return true;
+    }
+    node = pattern.parent;
+  }
+  return false;
 }
 
 function isParameterBinding(declaration: ts.Declaration): boolean {
@@ -118,6 +137,8 @@ export function classifyDynamic(expression: ts.Expression, checker: ts.TypeCheck
   if (declarations.some((declaration) => ts.isParameter(declaration) || isParameterBinding(declaration))) {
     // not a wrapper: nothing calls this function with a value the scan could read, so the name stays unknown
     if (declarations.some(isInlineCallbackParameter)) return unresolved("callback");
+    // an array pattern the scan does not follow: the function is not read as a wrapper, so its callers are not checked
+    if (declarations.some(isUnfollowableArrayBinding)) return unresolved("pattern");
     return WRAPPER;
   }
   // `const name = process.env.X` / `const { a } = props`: the answer is in what the constant is set from

@@ -222,6 +222,18 @@ describe("calls inside a wrapper and names that are not known", () => {
     ]);
   });
 
+  it("says in English that the calls of a function with an unfollowed array pattern are not read", async () => {
+    await report(occurrence({ line: 7, kind: "unresolved", cause: "pattern" }));
+    expect(printed()).toEqual([
+      [HEADER],
+      [
+        line(
+          "~ src/a.ts:7 sdk.track(...) [pattern: a parameter taken apart by an array pattern or a rest inside a tuple, which this scan does not follow: the calls of this function are not read]",
+        ),
+      ],
+    ]);
+  });
+
   it("prints only the wrapper heading when every call is inside a wrapper, and no cause when there is none", async () => {
     await report(occurrence({ kind: "wrapper", cause: "parameter" }));
     expect(printed().map((call) => String(call[0]))).toEqual([chalk.blue("\nInside a wrapper (each caller is checked on its own):"), chalk.gray("~ src/a.ts:10 sdk.track(...)")]);

@@ -84,6 +84,7 @@ export const EVENTRA_SDK_SHIM = `declare module "@eventra_dev/eventra-sdk" {
     identify(userId: string | number): void;
     reset(): void;
     withUser(userId: string | number | null | undefined): EventraScope;
+    withRequest(request: unknown, userId?: string | number | null): EventraScope;
   }
 }
 `;
