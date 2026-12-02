@@ -494,6 +494,63 @@ describe("send() — endpoint trust-on-first-use", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("explains a 402 from the plan's limit on the code list, once, and exits 1 without retrying", async () => {
+    await setEndpoint(DEFAULT_ENDPOINT);
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 402,
+      text: async () =>
+        JSON.stringify({
+          statusCode: 402,
+          message:
+            "Event limit for the code list reached: this scan lists 251 events and the free plan allows 250 per project. Upgrade your plan or report fewer events.",
+        }),
+    });
+
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    await send();
+
+    const output = [...logSpy.mock.calls, ...errSpy.mock.calls].flat().join("\n");
+    expect(output).toContain("Request failed (402)");
+    expect(output).toContain("this scan lists 251 events and the free plan allows 250 per project");
+    expect(output).toContain("Nothing was saved");
+    expect(output).toContain("eventra check");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("shows the body of a 402 that is not JSON, and a plain line when it has no body", async () => {
+    await setEndpoint(DEFAULT_ENDPOINT);
+    const run = async (text: string) => {
+      fetchMock.mockReset();
+      fetchMock.mockResolvedValue({ ok: false, status: 402, text: async () => text });
+      const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      await send();
+      return logSpy.mock.calls.flat().join("\n");
+    };
+
+    expect(await run("Payment required")).toContain("Payment required");
+    expect(await run("")).toContain("Your plan does not allow this.");
+  });
+
+  it("does not run an escape sequence in the message of a 402", async () => {
+    await setEndpoint(DEFAULT_ENDPOINT);
+    fetchMock.mockResolvedValue({
+      ok: false,
+      status: 402,
+      text: async () => JSON.stringify({ message: "limit\u001b[2J reached" }),
+    });
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await send();
+
+    const output = logSpy.mock.calls.flat().join("\n");
+    expect(output).not.toContain("\u001b[2J");
+    expect(output).toContain("limit");
+  });
+
   it("gives no key hint for a 403 that is about something else", async () => {
     await setEndpoint(DEFAULT_ENDPOINT);
     fetchMock.mockResolvedValue({ ok: false, status: 403, text: async () => "Forbidden" });

@@ -8,7 +8,7 @@
   <a href="https://www.npmjs.com/package/@eventra_dev/eventra-cli"><img alt="npm version" src="https://img.shields.io/npm/v/@eventra_dev/eventra-cli.svg?style=flat-square&color=blue"></a>
   <a href="https://www.npmjs.com/package/@eventra_dev/eventra-cli"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@eventra_dev/eventra-cli.svg?style=flat-square&color=blue"></a>
   <a href="https://github.com/and-1991/eventra-cli/actions/workflows/test.yml"><img alt="tests" src="https://img.shields.io/github/actions/workflow/status/and-1991/eventra-cli/test.yml?branch=main&label=tests&style=flat-square&logo=vitest&logoColor=white"></a>
-  <img alt="unit tests" src="https://img.shields.io/badge/unit-1512%20passing-brightgreen?style=flat-square&logo=vitest&logoColor=white">
+  <img alt="unit tests" src="https://img.shields.io/badge/unit-1522%20passing-brightgreen?style=flat-square&logo=vitest&logoColor=white">
   <img alt="e2e fixtures" src="https://img.shields.io/badge/e2e-14%20fixtures-brightgreen?style=flat-square">
   <img alt="coverage" src="https://img.shields.io/badge/coverage-100%25%20(unit)-brightgreen?style=flat-square&logo=vitest&logoColor=white">
   <img alt="node" src="https://img.shields.io/node/v/@eventra_dev/eventra-cli?style=flat-square&color=darkgreen&logo=node.js&logoColor=white">
@@ -332,6 +332,8 @@ Incremental scan with the same rules as `sync` (component files no plugin reads 
 
 Uploads `events` from config to the Eventra API. Requires an API key and an endpoint (`init` writes the default `https://api.eventra.dev/api/v1/cli/events`; `EVENTRA_ENDPOINT`, when set, takes priority over the `endpoint` in `eventra.json`). Use `https`: plain `http` works (and is silent for `localhost`, `127.0.0.1` and `[::1]`) but on any other host `send` warns that the API key travels unencrypted. `send` never follows a redirect, so the API key cannot be forwarded to another host. Events are POSTed to `POST /api/v1/cli/events` and marked as non-billable on the backend.
 
+**Limit on the code list.** The plan limits how many events the code list of one project may hold: 250 on Free, 2,500 on Pro, unlimited on Enterprise. A complete scan counts as the whole list, a partial one adds what is not in the list yet, and names removed from the code do not count. A scan over the limit is refused as a whole (HTTP 402): `send` prints the message of the server with the numbers, saves nothing and exits with `1`. Upgrade the plan in the dashboard, or report fewer events (`eventra check` lists what the scan found). Older CLIs print the raw message of the server.
+
 **Key access.** `send` needs a key whose access is `CLI` or `Everything`. A key created for the SDK (`SDK: send events`) is refused with 403, so a key that sits in a public browser bundle cannot rewrite your code catalog. Create a separate CLI key under the project's API keys in the dashboard.
 
 **API key resolution** (checked in this order, never written to `eventra.json`):
@@ -501,7 +503,7 @@ External plugins export an object (or factory) with:
 
 No dependency on `@eventra_dev/eventra-cli` is required — the host CLI loads the plugin, converts `staticSinks` into its own internal sink detectors, and calls `transform()` on matching files; the plugin never imports anything from the CLI itself.
 
-**Only official `@eventra_dev/cli-plugin-*` packages can be loaded.** `eventra.json` is meant to be committed to git, so its `plugins` array is effectively PR-editable; since the CLI `import()`s whatever is listed there, an arbitrary specifier would be arbitrary code execution on every machine that runs `sync`/`check`/`watch`. Because `@eventra_dev` is an npm scope only the Eventra maintainers can publish to, only names of the form `@eventra_dev/cli-plugin-*` are loaded. Before importing, the CLI also reads the `name` in the installed package's own `package.json`: a package that calls itself something else (an npm alias such as `"@eventra_dev/cli-plugin-vue": "npm:other-package"`, or a git dependency of another package) is refused with a message. A `file:` dependency or a folder committed into `node_modules` can still claim the official name in its `package.json` and be loaded. Review changes to `package.json` and the lockfile as you would for any dependency (they can run install scripts anyway). Any other entry in `plugins` is skipped with a console warning instead of being imported - third-party/community plugins aren't supported today. A plugin listed twice is loaded once, an entry that is not a string is skipped with a warning, and a plugin that cannot be loaded stops the scan with one line naming it (`EVENTRA_DEBUG=1` adds the stack).
+**Only the four official plugins can be loaded** (`@eventra_dev/cli-plugin-angular`, `-astro`, `-svelte` and `-vue`). `eventra.json` is meant to be committed to git, so its `plugins` array is effectively PR-editable; since the CLI `import()`s whatever is listed there, an arbitrary specifier would be arbitrary code execution on every machine that runs `sync`/`check`/`watch`. Those are the only names the CLI loads (a new plugin needs a new CLI release that lists it), and `@eventra_dev` is an npm scope only the Eventra maintainers can publish to. Before importing, the CLI also reads the `name` in the installed package's own `package.json`: a package that calls itself something else (an npm alias such as `"@eventra_dev/cli-plugin-vue": "npm:other-package"`, or a git dependency of another package) is refused with a message. A plugin folder that git tracks, such as a `node_modules` committed to the repository, is refused too, because a package that npm, pnpm or yarn installed is not in git (set `EVENTRA_ALLOW_TRACKED_PLUGINS=1` for a repository that holds the plugin's own source; if git cannot be run or the folder is not in a repository, nothing is known and the plugin loads). A `file:` dependency can still claim the official name in its `package.json` and be loaded. Review changes to `package.json` and the lockfile as you would for any dependency (they can run install scripts anyway). Any other entry in `plugins` is skipped with a console warning instead of being imported - third-party/community plugins aren't supported today. A plugin listed twice is loaded once, an entry that is not a string is skipped with a warning, and a plugin that cannot be loaded stops the scan with one line naming it (`EVENTRA_DEBUG=1` adds the stack).
 
 ---
 
@@ -530,7 +532,7 @@ This is the full shape. A file written by `eventra init` always has `plugins` (a
 |-------|-------------|
 | `apiKey` | Legacy inline API key — leave empty. Use `EVENTRA_API_KEY` or `eventra.local.json` instead (see [`eventra send`](#eventra-send)) so a real key never ends up in this committed file |
 | `endpoint` | Custom `eventra send` target (e.g. self-hosted). `EVENTRA_ENDPOINT` overrides it. Non-default values from this file need one-time local approval, and a non-local `http` endpoint produces a warning - see [`eventra send`](#eventra-send) |
-| `plugins` | `@eventra_dev/cli-plugin-*` specifiers to `import()` at startup. Anything outside that scope is skipped (see [Plugin contract](#plugin-contract-for-authors)) |
+| `plugins` | The names of the official plugins to `import()` at startup (`@eventra_dev/cli-plugin-angular`, `-astro`, `-svelte`, `-vue`). Anything else is skipped (see [Plugin contract](#plugin-contract-for-authors)) |
 | `sinks` | Third-party analytics calls to treat as event sources, e.g. `[{ "preset": "posthog" }]` (see [Third-party analytics](#third-party-analytics-sinks)) |
 | `dynamicEvents` | Names that a computed `track(...)` call can produce, declared by hand (see [Dynamic names](#dynamic-names)) |
 | `sync.maxFileSize` | Largest file, in characters, that is analysed. Default 2,000,000; a bigger file is listed as ignored |
@@ -568,7 +570,7 @@ Scan time and memory grow with the project: a repository of several thousand fil
 
 ## Test Coverage
 
-Two test layers, **1512 unit tests + 14 e2e fixtures + 3 `check` exit-code scenarios + 1 `watch` scenario**.
+Two test layers, **1522 unit tests + 14 e2e fixtures + 3 `check` exit-code scenarios + 1 `watch` scenario**.
 
 **100% statement/branch/function/line coverage** (v8 provider, `pnpm test:coverage`), enforced via a `coverage.thresholds` block in `vitest.config.ts` so a regression fails the build instead of silently slipping under 100%. This measures the vitest unit layer only; the e2e/`check`/`watch` fixtures run against the compiled `dist/` binary via `tsx tests/run.ts` and aren't coverage-instrumented. A handful of genuinely unreachable defensive branches (TS-internal invariants — e.g. an aliased import symbol is always fully resolved before its own declarations are ever inspected — that don't hold a second outcome in practice) are marked with `/* v8 ignore */`, with an inline comment explaining why, rather than tested.
 

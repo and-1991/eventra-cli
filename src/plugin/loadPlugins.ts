@@ -1,3 +1,4 @@
+import { execFileSync } from "child_process";
 import { createRequire } from "module";
 import fs from "fs";
 import path from "path";
@@ -10,17 +11,26 @@ import { registerConsoleDynamicEventReporterPlugin } from "./builtins/consoleDyn
 import { PluginRegistry } from "./registry";
 
 /**
- * Only packages published under the `@eventra_dev` npm scope can ever be
- * `import()`-ed as a plugin. `eventra.json` (and its `plugins` array) is meant
- * to be committed to git, so anything else listed there is attacker-editable
- * via a plain PR — restricting to a scope only the maintainers can publish to
- * turns "arbitrary code execution via a one-line JSON edit" into "not possible
- * without also compromising the @eventra_dev npm account."
+ * The plugins that exist, by name. `eventra.json` (and its `plugins` array) is committed to git, so a name in
+ * it is attacker-editable with a plain pull request: only these four packages, published by the maintainer
+ * under the `@eventra_dev` npm scope, can ever be `import()`-ed as a plugin. Any other name, also one in the
+ * same scope, is refused, so a new plugin needs a new CLI release that lists it.
  */
-const TRUSTED_PLUGIN_RE = /^@eventra_dev\/cli-plugin-[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const TRUSTED_PLUGINS: ReadonlySet<string> = new Set([
+  "@eventra_dev/cli-plugin-angular",
+  "@eventra_dev/cli-plugin-astro",
+  "@eventra_dev/cli-plugin-svelte",
+  "@eventra_dev/cli-plugin-vue",
+]);
+
+/**
+ * A seam for the tests only: the fixtures they load are not the four packages. The unit-test setup sets it;
+ * nothing in the product does, and nothing a project or its `eventra.json` says can reach it.
+ */
+export const testOnlyTrustedPluginPattern: { current?: RegExp } = {};
 
 export function isTrustedPluginSpecifier(spec: string): boolean {
-  return TRUSTED_PLUGIN_RE.test(spec);
+  return TRUSTED_PLUGINS.has(spec) || testOnlyTrustedPluginPattern.current?.test(spec) === true;
 }
 
 async function resolvePluginExport(mod: unknown): Promise<unknown> {
@@ -92,6 +102,53 @@ function assertInstalledUnderItsOwnName(spec: string, resolved: string): void {
   }
 }
 
+/** The folder of the package that `resolved` belongs to: the nearest one above it whose package.json is named `name`. */
+function installedPackageDir(resolved: string, name: string): string | undefined {
+  let dir = path.dirname(resolved);
+  for (;;) {
+    try {
+      const manifest = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")) as { name?: unknown } | null;
+      if (manifest?.name === name) return dir;
+    } catch {
+      // no package.json here, or not readable JSON: keep looking upwards
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) return undefined;
+    dir = parent;
+  }
+}
+
+/**
+ * A package that npm, pnpm or yarn installed is not in git: `node_modules` is ignored. A plugin folder that git
+ * TRACKS was committed by whoever made the repository, which is how a repository could hand the CLI its own
+ * code under a trusted plugin's name without any install step. That is refused. `git` is asked with the
+ * repository's own configuration switched off (`core.fsmonitor` and hooks are code a repository can name); if
+ * git is not installed, the folder is not in a repository, or it cannot say, nothing is known and the plugin
+ * loads as before. `EVENTRA_ALLOW_TRACKED_PLUGINS=1` allows it, for a repository that really is the plugin's
+ * own source (a workspace package).
+ */
+function assertNotCommittedToGit(spec: string, resolved: string): void {
+  if (process.env.EVENTRA_ALLOW_TRACKED_PLUGINS === "1") return;
+  if (resolved === spec) return;
+  const dir = installedPackageDir(fs.realpathSync(resolved), spec);
+  if (dir === undefined) return;
+  let tracked = "";
+  try {
+    tracked = execFileSync(
+      "git",
+      ["-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-C", dir, "ls-files", "--", "."],
+      { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1024 * 1024 },
+    );
+  } catch {
+    return;
+  }
+  if (tracked.trim() !== "") {
+    throw new Error(
+      `Refusing to load plugin "${spec}": its folder (${dir}) is committed to this repository, so it is not the package from npm. Install the official package with: npm install -D ${spec}`,
+    );
+  }
+}
+
 async function loadExternalPlugin(registry: PluginRegistry, spec: string): Promise<void> {
   const trimmed = spec.trim();
   // Defensive-only: the sole caller (createPluginRegistry) already does
@@ -103,6 +160,7 @@ async function loadExternalPlugin(registry: PluginRegistry, spec: string): Promi
 
   const resolved = resolveFromProject(trimmed);
   assertInstalledUnderItsOwnName(trimmed, resolved);
+  assertNotCommittedToGit(trimmed, resolved);
 
   let mod: unknown;
   try {
@@ -163,7 +221,7 @@ export async function createPluginRegistry(config: EventraConfig): Promise<Plugi
 
     if (!isTrustedPluginSpecifier(trimmed)) {
       console.warn(
-        `Eventra: skipping plugin "${trimmed}" - only official @eventra_dev/cli-plugin-* packages can be loaded.${pluginLoadHint(trimmed)}`,
+        `Eventra: skipping plugin "${trimmed}" - only the official plugins can be loaded (@eventra_dev/cli-plugin-angular, -astro, -svelte and -vue).${pluginLoadHint(trimmed)}`,
       );
       continue;
     }

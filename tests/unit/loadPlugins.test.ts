@@ -1,9 +1,14 @@
 import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { createPluginRegistry, installedPackageName, isTrustedPluginSpecifier } from "../../src/plugin/loadPlugins";
+import {
+  createPluginRegistry,
+  installedPackageName,
+  isTrustedPluginSpecifier,
+  testOnlyTrustedPluginPattern,
+} from "../../src/plugin/loadPlugins";
 import { normalizeConfig } from "../../src/config/config";
 import type { EventraConfig } from "../../src/types";
 
@@ -62,14 +67,30 @@ vi.mock("@eventra_dev/cli-plugin-fixture-import-throws", () => {
 });
 
 describe("isTrustedPluginSpecifier", () => {
+  // the test setup lets the fixture plugins through; the allowlist itself is tested without that
+  let saved: RegExp | undefined;
+  beforeAll(() => {
+    saved = testOnlyTrustedPluginPattern.current;
+    testOnlyTrustedPluginPattern.current = undefined;
+  });
+  afterAll(() => {
+    testOnlyTrustedPluginPattern.current = saved;
+  });
+
   it("accepts official @eventra_dev/cli-plugin-* names", () => {
     expect(isTrustedPluginSpecifier("@eventra_dev/cli-plugin-vue")).toBe(true);
     expect(isTrustedPluginSpecifier("@eventra_dev/cli-plugin-svelte")).toBe(true);
-    expect(isTrustedPluginSpecifier("@eventra_dev/cli-plugin-my-framework")).toBe(true);
+    expect(isTrustedPluginSpecifier("@eventra_dev/cli-plugin-astro")).toBe(true);
+    expect(isTrustedPluginSpecifier("@eventra_dev/cli-plugin-angular")).toBe(true);
   });
 
   it("rejects anything outside the @eventra_dev/cli-plugin-* shape", () => {
     expect(isTrustedPluginSpecifier("some-malicious-package")).toBe(false);
+    // the same scope is not enough: only the four plugins that exist are named
+    expect(isTrustedPluginSpecifier("@eventra_dev/cli-plugin-my-framework")).toBe(false);
+    expect(isTrustedPluginSpecifier("@eventra_dev/cli-plugin-vue-evil")).toBe(false);
+    expect(isTrustedPluginSpecifier("@eventra_dev/cli-plugin-")).toBe(false);
+    expect(isTrustedPluginSpecifier("@Eventra_dev/cli-plugin-vue")).toBe(false);
     expect(isTrustedPluginSpecifier("@eventra_dev/eventra-sdk")).toBe(false);
     expect(isTrustedPluginSpecifier("@other-scope/cli-plugin-vue")).toBe(false);
     expect(isTrustedPluginSpecifier("./local-file.js")).toBe(false);
@@ -124,7 +145,7 @@ describe("createPluginRegistry — plugin allowlist", () => {
 
     expect(warn).toHaveBeenCalledTimes(1);
     expect(warn.mock.calls[0]?.[0]).toContain("some-malicious-package");
-    expect(warn.mock.calls[0]?.[0]).toContain("@eventra_dev/cli-plugin-*");
+    expect(warn.mock.calls[0]?.[0]).toContain("only the official plugins can be loaded");
     // still returns a usable registry with just the built-ins
     expect(registry.getIncludePatterns()).not.toContain("**/*.vue");
   });

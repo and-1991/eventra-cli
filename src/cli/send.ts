@@ -57,6 +57,18 @@ function backoffMs(attempt: number): number {
 }
 
 // single delivery attempt with abort timeout
+/** The `message` of a JSON error body, or the body itself when it is not JSON with one. */
+function planLimitMessage(body: string | undefined): string {
+  if (!body) return "Your plan does not allow this.";
+  try {
+    const parsed = JSON.parse(body) as { message?: unknown } | null;
+    if (typeof parsed?.message === "string" && parsed.message.trim()) return parsed.message;
+  } catch {
+    // not JSON: show what the server said
+  }
+  return body;
+}
+
 async function attemptDelivery(
   endpoint: string,
   apiKey: string,
@@ -313,6 +325,15 @@ export async function send(opts: { trustEndpoint?: boolean } = {}) {
           console.log(
             chalk.yellow(
               "This API key was created for the SDK. Create a key with CLI access under the project's API keys in the dashboard and use it as EVENTRA_API_KEY.",
+            ),
+          );
+        }
+        if (outcome.status === 402) {
+          // the plan's limit on the project's code list: the server's message has the numbers
+          console.log(chalk.yellow(printable(planLimitMessage(outcome.body))));
+          console.log(
+            chalk.yellow(
+              "Nothing was saved. Upgrade the plan in the dashboard, or report fewer events (eventra check lists what the scan found).",
             ),
           );
         }
