@@ -287,7 +287,9 @@ export async function saveConfig(config: EventraConfig): Promise<void> {
   } catch {
     // missing or unreadable: write it
   }
-  await fs.writeFile(configPath, next);
+  // an existing file keeps its permissions; a new one is an ordinary file of the repository
+  const existing = await fs.lstat(configPath).catch(() => undefined);
+  await writeRegularFile(configPath, next, existing ? existing.mode & 0o777 : 0o644, "keeps your event list there");
 }
 
 interface LocalSecrets {
@@ -316,16 +318,17 @@ async function readLocalSecrets(): Promise<LocalSecrets> {
 }
 
 /**
- * Writes `content` to `filePath` with mode 600, never through a symbolic link: a repository can commit
- * `eventra.local.json` as a link to any file (a shell profile, a tracked source file), and following it
- * would overwrite that file, or put the API key into a file that gets committed. The data goes to a
+ * Writes `content` to `filePath`, never through a symbolic link: a repository can commit a file the CLI
+ * writes (`eventra.json`, `eventra.local.json`) as a link to any file (a shell profile, a tracked source
+ * file, a settings file of another tool), and following it would overwrite that file. The data goes to a
  * temporary file next to it first and is renamed into place, so a reader never sees half a file.
+ * `what` says what the file is for, for the message when it is a link.
  */
-async function writePrivateFile(filePath: string, content: string): Promise<void> {
+async function writeRegularFile(filePath: string, content: string, mode: number, what: string): Promise<void> {
   const stat = await fs.lstat(filePath).catch(() => undefined);
   if (stat?.isSymbolicLink()) {
     throw new Error(
-      `${filePath} is a symbolic link. Eventra stores an API key there and does not write through links: delete the link and run the command again.`,
+      `${filePath} is a symbolic link. Eventra ${what} and does not write through links: delete the link and run the command again.`,
     );
   }
   if (stat && !stat.isFile()) {
@@ -334,13 +337,18 @@ async function writePrivateFile(filePath: string, content: string): Promise<void
   const tmpPath = `${filePath}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`;
   try {
     // "wx": fails instead of following anything already at the temporary name
-    await fs.writeFile(tmpPath, content, { mode: 0o600, flag: "wx" });
+    await fs.writeFile(tmpPath, content, { mode, flag: "wx" });
     await fs.rename(tmpPath, filePath);
   } catch (err) {
     // a failed cleanup must not hide the error that matters
     await Promise.allSettled([fs.remove(tmpPath)]);
     throw err;
   }
+}
+
+/** The file holds an API key: readable by its owner only (mode 600). */
+function writePrivateFile(filePath: string, content: string): Promise<void> {
+  return writeRegularFile(filePath, content, 0o600, "stores an API key there");
 }
 
 async function writeLocalSecrets(patch: { apiKey: string }): Promise<void> {

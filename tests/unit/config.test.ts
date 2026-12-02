@@ -456,6 +456,45 @@ describe("config problems and saving", () => {
     expect(fs.readFileSync(file, "utf8").endsWith("}\n")).toBe(true);
   });
 
+  it("saveConfig refuses to write eventra.json through a symbolic link, and leaves the target alone", async () => {
+    // a repository commits eventra.json -> a file of another tool; sync would rewrite that file with the config
+    const victim = path.join(tmp, "victim.json");
+    await fs.writeFile(victim, '{"keep":"me"}\n');
+    await fs.symlink(victim, path.join(tmp, CONFIG_NAME));
+
+    await expect(saveConfig(normalizeConfig({ events: ["a"] }))).rejects.toThrow("is a symbolic link");
+
+    expect(await fs.readFile(victim, "utf8")).toBe('{"keep":"me"}\n');
+    expect((await fs.readdir(tmp)).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+
+  it("saveConfig leaves a link whose target already holds the same content untouched, as it always did", async () => {
+    const real = path.join(tmp, "shared-eventra.json");
+    await saveConfig(normalizeConfig({ events: ["a"] }));
+    await fs.rename(path.join(tmp, CONFIG_NAME), real);
+    await fs.symlink(real, path.join(tmp, CONFIG_NAME));
+
+    // nothing changed: nothing is written, so a deliberate link keeps working
+    await expect(saveConfig(normalizeConfig({ events: ["a"] }))).resolves.toBeUndefined();
+  });
+
+  it("saveConfig keeps the permissions of an existing file, and gives a new one the usual 644", async () => {
+    const file = path.join(tmp, CONFIG_NAME);
+    await saveConfig(normalizeConfig({ events: ["a"] }));
+    expect(fs.statSync(file).mode & 0o777 & 0o644).toBe(fs.statSync(file).mode & 0o777);
+    expect(fs.statSync(file).mode & 0o044).not.toBe(0); // readable by others, not the 600 of the key file
+
+    fs.chmodSync(file, 0o664);
+    await saveConfig(normalizeConfig({ events: ["a", "b"] }));
+    expect(fs.statSync(file).mode & 0o777).toBe(0o664);
+  });
+
+  it("saveConfig refuses a folder where eventra.json should be", async () => {
+    await fs.mkdir(path.join(tmp, CONFIG_NAME));
+
+    await expect(saveConfig(normalizeConfig({ events: ["a"] }))).rejects.toThrow("is not a regular file");
+  });
+
   it("orders function wrappers by plain comparison, independent of the locale", () => {
     const out = normalizeConfig({
       functionWrappers: [{ name: "b" }, { name: "B" }, { name: "a" }, { name: "b" }],
