@@ -120,12 +120,12 @@ describe("init: analytics detection", () => {
 const output = () => log.mock.calls.flat().join("\n");
 
 describe("init: prompts, defaults and output", () => {
-  it("asks for an API key and an endpoint, with the production endpoint as the default", async () => {
+  it("asks for an API key and an endpoint, the endpoint empty for Eventra Cloud", async () => {
     prompt.mockImplementation(answersFor(undefined));
     await init();
     expect(prompt.mock.calls[0][0]).toEqual([
       { type: "input", name: "apiKey", message: "API Key (optional):" },
-      { type: "input", name: "endpoint", message: "Custom endpoint (optional):", default: "https://api.eventra.dev/api/v1/cli/events" },
+      { type: "input", name: "endpoint", message: "Custom endpoint (leave empty for Eventra Cloud):" },
     ]);
   });
 
@@ -133,7 +133,6 @@ describe("init: prompts, defaults and output", () => {
     prompt.mockImplementation(async () => ({ apiKey: "", endpoint: "https://eventra.example.com/cli" }));
     await init();
     expect(readConfig()).toEqual({
-      apiKey: "",
       endpoint: "https://eventra.example.com/cli",
       events: [],
       functionWrappers: [],
@@ -209,7 +208,6 @@ describe("init: prompts, defaults and output", () => {
     await init();
     expect(saved.configs).toEqual([
       {
-        apiKey: "",
         endpoint: "https://eventra.example.com/cli",
         events: [],
         functionWrappers: [],
@@ -370,7 +368,9 @@ describe("init: existing eventra.json and --yes", () => {
     await init({ yes: true });
 
     expect(prompt).not.toHaveBeenCalled();
-    expect(readConfig().endpoint).toBe("https://api.eventra.dev/api/v1/cli/events");
+    // no key and no default endpoint in the committed file: `send` falls back to Eventra Cloud itself
+    expect(readConfig()).not.toHaveProperty("apiKey");
+    expect(readConfig()).not.toHaveProperty("endpoint");
     expect(readConfig().sinks).toEqual([{ preset: "posthog" }]);
   });
 

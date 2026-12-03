@@ -330,7 +330,7 @@ Incremental scan with the same rules as `sync` (component files no plugin reads 
 
 ### `eventra send`
 
-Uploads `events` from config to the Eventra API. Requires an API key and an endpoint (`init` writes the default `https://api.eventra.dev/api/v1/cli/events`; `EVENTRA_ENDPOINT`, when set, takes priority over the `endpoint` in `eventra.json`). Use `https`: plain `http` works (and is silent for `localhost`, `127.0.0.1` and `[::1]`) but on any other host `send` warns that the API key travels unencrypted. `send` never follows a redirect, so the API key cannot be forwarded to another host. Events are POSTed to `POST /api/v1/cli/events` and marked as non-billable on the backend.
+Uploads `events` from config to the Eventra API. Requires an API key. With no `endpoint` in `eventra.json` it sends to Eventra Cloud, `https://api.eventra.dev/api/v1/cli/events` (`init` writes no `endpoint` line); `EVENTRA_ENDPOINT`, when set, takes priority over the `endpoint` in `eventra.json`. Use `https`: plain `http` works (and is silent for `localhost`, `127.0.0.1` and `[::1]`) but on any other host `send` warns that the API key travels unencrypted. `send` never follows a redirect, so the API key cannot be forwarded to another host. Events are POSTed to `POST /api/v1/cli/events` and marked as non-billable on the backend.
 
 **Limit on the code list.** The plan limits how many events the code list of one project may hold: 250 on Free, 2,500 on Pro, unlimited on Enterprise. A complete scan counts as the whole list, a partial one adds what is not in the list yet, and names removed from the code do not count. A scan over the limit is refused as a whole (HTTP 402): `send` prints the message of the server with the numbers, saves nothing and exits with `1`. Upgrade the plan in the dashboard, or report fewer events (`eventra check` lists what the scan found). Older CLIs print the raw message of the server.
 
@@ -526,7 +526,7 @@ No dependency on `@eventra_dev/eventra-cli` is required — the host CLI loads t
 }
 ```
 
-This is the full shape. A file written by `eventra init` always has `plugins` (an empty list when no framework plugin is enabled) and only contains `sinks` and `dynamicEvents` when they are not empty, and `sync.maxFileSize` only when it differs from the default (and its `sync.exclude` also lists `coverage`, test files and `__tests__` / `__mocks__` folders); add them by hand when needed.
+This is the full shape. `apiKey` and `endpoint` are optional and `eventra init` writes neither (the key lives in `EVENTRA_API_KEY` or `eventra.local.json`, and `send` uses Eventra Cloud when there is no `endpoint`; a saved file leaves out an empty one). A file written by `eventra init` always has `plugins` (an empty list when no framework plugin is enabled) and only contains `sinks` and `dynamicEvents` when they are not empty, and `sync.maxFileSize` only when it differs from the default (and its `sync.exclude` also lists `coverage`, test files and `__tests__` / `__mocks__` folders); add them by hand when needed.
 
 | Field | Description |
 |-------|-------------|

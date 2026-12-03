@@ -54,13 +54,13 @@ function warnConfig(message: string): void {
 const entries = (count: number): string => `${count} ${count === 1 ? "entry" : "entries"}`;
 
 /** A text setting (`apiKey`, `endpoint`): anything else is reported and left out, not carried into the file. */
-function textSetting(name: string, value: unknown): string {
-  if (value === undefined) return "";
+function textSetting(name: "apiKey" | "endpoint", value: unknown): { apiKey?: string; endpoint?: string } {
+  if (value === undefined) return {};
   if (typeof value !== "string") {
     warnConfig(`"${name}" in eventra.json must be text; it is ignored.`);
-    return "";
+    return {};
   }
-  return value;
+  return value ? { [name]: value } : {};
 }
 
 function normalizeSinks(sinks: unknown): SinkRuleConfig[] {
@@ -193,8 +193,9 @@ export function normalizeConfig(config: Partial<EventraConfig>): EventraConfig {
 
   return {
     ...extra,
-    apiKey: textSetting("apiKey", config.apiKey),
-    endpoint: textSetting("endpoint", config.endpoint),
+    // left out when empty: the default endpoint needs no line, and a key does not belong in this file
+    ...textSetting("apiKey", config.apiKey),
+    ...textSetting("endpoint", config.endpoint),
     events: eventList(config.events).sort(),
     // plain comparison, not localeCompare: the order in the committed file must
     // not depend on the machine's ICU locale

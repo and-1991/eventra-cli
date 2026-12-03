@@ -37,8 +37,9 @@ describe("normalizeConfig: dynamicEvents", () => {
 describe("normalizeConfig", () => {
   it("fills defaults for an empty input", () => {
     const out = normalizeConfig({});
-    expect(out.apiKey).toBe("");
-    expect(out.endpoint).toBe("");
+    // a key does not belong in the committed file, and the default endpoint needs no line
+    expect(out).not.toHaveProperty("apiKey");
+    expect(out).not.toHaveProperty("endpoint");
     expect(out.events).toEqual([]);
     expect(out.functionWrappers).toEqual([]);
     expect(out.plugins).toEqual([]);

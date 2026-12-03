@@ -115,8 +115,8 @@ describe("config: more values of the wrong type", () => {
     expect(warnings({ apiKey: 5 }).join("\n")).toContain('"apiKey"');
     expect(warnings({ endpoint: 7 }).join("\n")).toContain('"endpoint"');
     const out = normalizeConfig({ apiKey: 5, endpoint: { a: 1 } } as never);
-    expect(out.apiKey).toBe("");
-    expect(out.endpoint).toBe("");
+    expect(out).not.toHaveProperty("apiKey");
+    expect(out).not.toHaveProperty("endpoint");
   });
 
   it("the count reads as English", () => {

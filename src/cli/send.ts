@@ -160,7 +160,8 @@ export async function send(opts: { trustEndpoint?: boolean } = {}) {
   // needs approval below. (It used to win, and the approval was skipped
   // whenever the variable was set, so a PR could redirect a CI send.)
   const envEndpoint = process.env.EVENTRA_ENDPOINT || undefined;
-  const endpoint = envEndpoint || config.endpoint || undefined;
+  // no endpoint in eventra.json: Eventra Cloud
+  const endpoint = envEndpoint || config.endpoint || DEFAULT_SEND_ENDPOINT;
 
   // A non-default endpoint sourced from the committed eventra.json needs
   // one-time local approval — otherwise a PR silently editing `endpoint` could
@@ -242,11 +243,6 @@ export async function send(opts: { trustEndpoint?: boolean } = {}) {
   // four times as a "network error"
   if (/[^\x21-\x7e]/.test(apiKey)) {
     console.error(chalk.red("The API key has characters that cannot be sent (spaces, accents, other alphabets). Copy it again from the dashboard."));
-    process.exitCode = 1;
-    return;
-  }
-  if (!endpoint) {
-    console.error(chalk.red("Endpoint not configured"));
     process.exitCode = 1;
     return;
   }

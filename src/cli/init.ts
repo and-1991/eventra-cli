@@ -82,8 +82,6 @@ function detectPlugins(
   return { enabled: found.filter(installed), missing: found.filter((plugin) => !installed(plugin)) };
 }
 
-const DEFAULT_ENDPOINT = "https://api.eventra.dev/api/v1/cli/events";
-
 /**
  * `yes` is the non-interactive mode (CI, scripts): defaults for every answer,
  * and an existing eventra.json is never overwritten.
@@ -111,7 +109,7 @@ export async function init(
   }
   console.log(chalk.blue("Initializing Eventra..."),);
   const {apiKey, endpoint,} = yes
-    ? {apiKey: "", endpoint: DEFAULT_ENDPOINT}
+    ? {apiKey: "", endpoint: ""}
     : await inquirer.prompt([
       {
         type: "input",
@@ -121,8 +119,7 @@ export async function init(
       {
         type: "input",
         name: "endpoint",
-        message: "Custom endpoint (optional):",
-        default: DEFAULT_ENDPOINT,
+        message: "Custom endpoint (leave empty for Eventra Cloud):",
       },
     ]);
   const dependencyNames = await collectDependencyNames(process.cwd());
@@ -139,8 +136,8 @@ export async function init(
   console.log(chalk.gray("• cross-file propagation chains"));
   console.log("");
   const config: EventraConfig = {
-    apiKey: "",
-    endpoint,
+    // no "apiKey" (it lives in EVENTRA_API_KEY or eventra.local.json) and no default "endpoint" line
+    ...(endpoint.trim() ? {endpoint: endpoint.trim()} : {}),
     events: [],
     functionWrappers: [],
     ...(plugins.length > 0 ? {plugins} : {}),

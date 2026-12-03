@@ -270,16 +270,16 @@ describe("send() — endpoint trust-on-first-use", () => {
     expect(process.exitCode).toBe(1);
   }, 20_000);
 
-  it("fails the process when no endpoint is configured and EVENTRA_ENDPOINT isn't set", async () => {
-    // No setEndpoint() call - eventra.json's `endpoint` defaults to "" (falsy),
-    // and EVENTRA_ENDPOINT is deleted in beforeEach, so `endpoint` resolves to
-    // undefined by the time the events/apiKey checks pass.
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+  it("sends to Eventra Cloud when eventra.json has no endpoint and EVENTRA_ENDPOINT isn't set", async () => {
+    // No setEndpoint() call: eventra.json holds no `endpoint`, so the default one is used, with no approval step
+    const config = await fs.readJSON(path.join(tmp, CONFIG_NAME));
+    expect(config.endpoint).toBeUndefined();
+
     await send();
 
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(logSpy.mock.calls.flat().join("\n")).toContain("Endpoint not configured");
-    expect(process.exitCode).toBe(1);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(DEFAULT_ENDPOINT);
+    expect(process.exitCode).toBe(0);
   });
 
   it("fails the process when there are no events to send", async () => {
