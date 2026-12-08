@@ -429,6 +429,7 @@ describe("check", () => {
     state.scan = { events: ["new\u001b]0;title\u0007"], wrappers: ["track\u200d"], skipped: [] };
     await check({});
     const out = printed(log);
+    // eslint-disable-next-line no-control-regex -- the test is about the control characters themselves
     expect(out).not.toMatch(/[\u001b\u0007\u202e\u200d]/);
     expect(out).toContain("+ new\\x1b]0;title\\x07");
     expect(out).toContain("- gone\\x1b[2J");
