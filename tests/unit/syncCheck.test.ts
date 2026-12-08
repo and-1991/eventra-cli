@@ -181,6 +181,14 @@ describe("a scan that found no file at all", () => {
     expect(process.exitCode).toBe(1);
   });
 
+  it("shows the include patterns of eventra.json as safe text", async () => {
+    state.config = { ...BASE, sync: { include: ["src/**\u001b[31m"], exclude: [] } };
+    state.scan = { events: [], wrappers: [], skipped: [], files: [] };
+    await sync({});
+    expect(printed(err)).toContain("src/**\\x1b[31m");
+    expect(printed(err)).not.toContain("\u001b");
+  });
+
   it("check does not call it good, does not report known events as removed, and --strict fails", async () => {
     state.scan = { events: [], wrappers: [], skipped: [], files: [] };
     await check({ strict: true });
@@ -414,6 +422,18 @@ describe("check", () => {
     await check({});
     expect(process.exitCode).toBe(1);
     expect(exit).not.toHaveBeenCalled();
+  });
+
+  it("prints names and wrappers from the code and from eventra.json without running their escape sequences", async () => {
+    state.config = { ...BASE, events: ["gone\u001b[2J"], functionWrappers: [{ name: "oldWrap\u202e" }] };
+    state.scan = { events: ["new\u001b]0;title\u0007"], wrappers: ["track\u200d"], skipped: [] };
+    await check({});
+    const out = printed(log);
+    expect(out).not.toMatch(/[\u001b\u0007\u202e\u200d]/);
+    expect(out).toContain("+ new\\x1b]0;title\\x07");
+    expect(out).toContain("- gone\\x1b[2J");
+    expect(out).toContain("+ track\\u200d");
+    expect(out).toContain("- oldWrap\\u202e");
   });
 
   it("reports a removed event as drift when the scan is complete", async () => {

@@ -124,7 +124,7 @@ describe("init: prompts, defaults and output", () => {
     prompt.mockImplementation(answersFor(undefined));
     await init();
     expect(prompt.mock.calls[0][0]).toEqual([
-      { type: "input", name: "apiKey", message: "API Key (optional):" },
+      { type: "password", name: "apiKey", mask: "*", message: "API Key (optional):" },
       { type: "input", name: "endpoint", message: "Custom endpoint (leave empty for Eventra Cloud):" },
     ]);
   });

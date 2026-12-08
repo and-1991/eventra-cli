@@ -26,6 +26,7 @@ import {
 import { findUnreadComponents, syntaxErrorOf, unreadComponentFor } from "../core/projectScanner";
 import { fileLimit, isOversized, oversizedReason } from "../core/fileLimits";
 import { getVirtualFile } from "../filesystem/getVirtualFile";
+import { printable } from "../core/printable";
 import { MAX_AST_DEPTH, TOO_DEEP_REASON, processFile } from "../filesystem/processFile";
 
 const SDK_TYPES_FILE = "__eventra_sdk_types__.d.ts";
@@ -210,7 +211,7 @@ export async function watch(): Promise<WatchHandle | undefined> {
       try {
         await engine.refreshExternalFiles(external, config);
       } catch (err) {
-        console.error(chalk.red(`watch error: ${errorMessage(err)}`));
+        console.error(chalk.red(`watch error: ${printable(errorMessage(err), { keepLines: true })}`));
       }
     }
 
@@ -281,7 +282,7 @@ export async function watch(): Promise<WatchHandle | undefined> {
   let chain: Promise<void> = Promise.resolve();
   const enqueue = (task: () => Promise<void>): void => {
     chain = chain.then(task).catch((err: unknown) => {
-      console.error(chalk.red(`watch error: ${errorMessage(err)}`));
+      console.error(chalk.red(`watch error: ${printable(errorMessage(err), { keepLines: true })}`));
     });
   };
 

@@ -3,6 +3,9 @@ import path from "path";
 
 import type { DynamicOccurrence, RejectedName } from "../analysis/shared/dynamicOccurrence";
 import { TOO_DEEP_REASON, isStackOverflow } from "../filesystem/processFile";
+import { printable } from "./printable";
+
+export { printable };
 
 export interface SkippedFile {
   readonly file: string;
@@ -23,25 +26,6 @@ export function cleanSkipReason(file: string, message: string): string {
   return text.replace(/\s+/g, " ").trim() || "unknown error";
 }
 
-// control characters (ESC among them, which starts a terminal escape sequence) and the invisible ones that reorder or hide
-// text (zero-width, bidi overrides, line and paragraph separators)
-// eslint-disable-next-line no-control-regex
-const UNSAFE_TO_PRINT = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069\ufeff]/g;
-
-/**
- * Text taken from the scanned code (an event name, a resolved value, a template expression) as it is safe to put on a
- * terminal: a repository can write anything in a string, and an escape sequence in a name would be run by the terminal
- * of whoever scans it. Such characters are shown as `\n`, `\x1b` or `\u202e`.
- */
-export function printable(text: string): string {
-  return text.replace(UNSAFE_TO_PRINT, (char) => {
-    if (char === "\n") return "\\n";
-    if (char === "\r") return "\\r";
-    if (char === "\t") return "\\t";
-    const code = char.charCodeAt(0);
-    return code <= 0xff ? `\\x${code.toString(16).padStart(2, "0")}` : `\\u${code.toString(16).padStart(4, "0")}`;
-  });
-}
 
 export function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -220,7 +204,7 @@ export function reportPartial(partial: readonly SkippedFile[], cwd: string = pro
 
 /** Prints a note (stderr) when the scan found no file at all. */
 export function reportNothingScanned(include: readonly string[]): void {
-  console.error(chalk.yellow(`No file matched sync.include (${include.join(", ")}), so nothing was scanned. Check the patterns in eventra.json; the events it lists were kept.`));
+  console.error(chalk.yellow(`No file matched sync.include (${printable(include.join(", "))}), so nothing was scanned. Check the patterns in eventra.json; the events it lists were kept.`));
 }
 
 const unreadCount = (problems: ScanProblems): number => (problems.unread ?? []).reduce((total, group) => total + group.files.length, 0);

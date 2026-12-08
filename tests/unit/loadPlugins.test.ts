@@ -150,6 +150,13 @@ describe("createPluginRegistry — plugin allowlist", () => {
     expect(registry.getIncludePatterns()).not.toContain("**/*.vue");
   });
 
+  it("names an untrusted specifier as safe text", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await createPluginRegistry(normalizeConfig({ plugins: ["evil\u001b]0;x\u0007"] }));
+    expect(String(warn.mock.calls[0]?.[0])).toContain("evil\\x1b]0;x\\x07");
+    expect(String(warn.mock.calls[0]?.[0])).not.toContain("\u001b");
+  });
+
   it("ignores blank plugin entries silently", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const config = normalizeConfig({ plugins: ["  "] });

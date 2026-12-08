@@ -8,7 +8,7 @@
   <a href="https://www.npmjs.com/package/@eventra_dev/eventra-cli"><img alt="npm version" src="https://img.shields.io/npm/v/@eventra_dev/eventra-cli.svg?style=flat-square&color=blue"></a>
   <a href="https://www.npmjs.com/package/@eventra_dev/eventra-cli"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@eventra_dev/eventra-cli.svg?style=flat-square&color=blue"></a>
   <a href="https://github.com/and-1991/eventra-cli/actions/workflows/test.yml"><img alt="tests" src="https://img.shields.io/github/actions/workflow/status/and-1991/eventra-cli/test.yml?branch=main&label=tests&style=flat-square&logo=vitest&logoColor=white"></a>
-  <img alt="unit tests" src="https://img.shields.io/badge/unit-1522%20passing-brightgreen?style=flat-square&logo=vitest&logoColor=white">
+  <img alt="unit tests" src="https://img.shields.io/badge/unit-1528%20passing-brightgreen?style=flat-square&logo=vitest&logoColor=white">
   <img alt="e2e fixtures" src="https://img.shields.io/badge/e2e-14%20fixtures-brightgreen?style=flat-square">
   <img alt="coverage" src="https://img.shields.io/badge/coverage-100%25%20(unit)-brightgreen?style=flat-square&logo=vitest&logoColor=white">
   <img alt="node" src="https://img.shields.io/node/v/@eventra_dev/eventra-cli?style=flat-square&color=darkgreen&logo=node.js&logoColor=white">
@@ -263,7 +263,7 @@ tracker.track({ event: "click" });
 
 ### `eventra init`
 
-Creates `eventra.json`. It asks for an API key and an endpoint, then looks through `package.json` (and the `package.json` of every workspace member in a monorepo: `workspaces` or `pnpm-workspace.yaml`) for analytics libraries and for the framework (`vue`, `svelte`, `astro`, `@angular/core`), and writes the matching plugin into `plugins` when it is installed. If it is not, `init` prints the install command and the line to add instead: `sync` stops on a plugin it cannot load, so `init` never writes one that would make the next `sync` fail:
+Creates `eventra.json`. It asks for an API key (typed hidden, as in `send`) and an endpoint, then looks through `package.json` (and the `package.json` of every workspace member in a monorepo: `workspaces` or `pnpm-workspace.yaml`) for analytics libraries and for the framework (`vue`, `svelte`, `astro`, `@angular/core`), and writes the matching plugin into `plugins` when it is installed. If it is not, `init` prints the install command and the line to add instead: `sync` stops on a plugin it cannot load, so `init` never writes one that would make the next `sync` fail:
 
 ```
 Found analytics in package.json: posthog-js; @segment/analytics-next
@@ -300,7 +300,7 @@ A `.vue`, `.svelte` or `.astro` file (anywhere `sync.exclude` does not exclude) 
 
 `eventra.local.json` (it holds your API key) is created readable by you only. Neither it nor `eventra.json` is ever written through a symbolic link: if one is a link (for example one committed to the repository), `init`, `send` and `sync` stop with a message instead of overwriting the file it points to. A rewritten `eventra.json` keeps the permissions it had. `eventra.json` keys the CLI does not know (such as `$schema`) are kept when it rewrites the file. A file whose code nests too deeply to analyse (for example a chain of thousands of `+`) is listed as skipped instead of stopping the scan. Errors are printed as one message; set `EVENTRA_DEBUG=1` for the stack trace. `eventra send` prints its errors (a refused endpoint, a missing key, a request that failed for good, with its reason such as `ECONNREFUSED`) on stderr; progress, warnings and the `Attempt n/4 failed ... Retrying` lines go to stdout. An `eventra.json` that exists but cannot be read (broken JSON, not an object) is reported by `send` as `eventra.json not found. Run 'eventra init'`; `sync` and `check` name the real problem. A key pasted with a space or a line break around it is trimmed.
 
-Text from the scanned repository and from the server (file names, event names, skip reasons, the server's error text) is printed with control characters shown as `\x1b`, `\n` and the like, so an escape sequence in a file name or a reply is never run by your terminal. A `.ts`/`.tsx`/`.mts`/`.cts`/`.js`/`.jsx`/`.mjs`/`.cjs` file the TypeScript parser reports syntax errors for is still scanned, but it is listed in a separate note: events after the error may be missed. It is not a skipped file, so it does not keep known events, but `--strict` fails on it. Event names the CLI cannot accept (see [Event name rules](#event-name-rules-aligned-with-sdk)) are listed in a note as well. When the scan was not clean (skipped files, syntax errors, rejected or dynamic names, files over the size limit), the last line says so: `The scan was not clean: 1 skipped file, ...`. A component file whose template holds an expression that does not parse (for example an Astro `onclick={() => track("x"}`, which the Astro compiler lets through) is listed the same way, without a line number (`the code built from the template does not parse`).
+Text from the scanned repository, from `eventra.json` and from the server (file names, event names and wrappers in `check`, `sync.include` patterns, plugin entries, skip reasons, error messages, the server's error text) is printed with control characters shown as `\x1b`, `\n` and the like, so an escape sequence in a file name or a reply is never run by your terminal. A `.ts`/`.tsx`/`.mts`/`.cts`/`.js`/`.jsx`/`.mjs`/`.cjs` file the TypeScript parser reports syntax errors for is still scanned, but it is listed in a separate note: events after the error may be missed. It is not a skipped file, so it does not keep known events, but `--strict` fails on it. Event names the CLI cannot accept (see [Event name rules](#event-name-rules-aligned-with-sdk)) are listed in a note as well. When the scan was not clean (skipped files, syntax errors, rejected or dynamic names, files over the size limit), the last line says so: `The scan was not clean: 1 skipped file, ...`. A component file whose template holds an expression that does not parse (for example an Astro `onclick={() => track("x"}`, which the Astro compiler lets through) is listed the same way, without a line number (`the code built from the template does not parse`).
 
 ### `eventra check`
 
@@ -570,13 +570,13 @@ Scan time and memory grow with the project: a repository of several thousand fil
 
 ## Test Coverage
 
-Two test layers, **1522 unit tests + 14 e2e fixtures + 3 `check` exit-code scenarios + 1 `watch` scenario**.
+Two test layers, **1528 unit tests + 14 e2e fixtures + 3 `check` exit-code scenarios + 1 `watch` scenario**.
 
 **100% statement/branch/function/line coverage** (v8 provider, `pnpm test:coverage`), enforced via a `coverage.thresholds` block in `vitest.config.ts` so a regression fails the build instead of silently slipping under 100%. This measures the vitest unit layer only; the e2e/`check`/`watch` fixtures run against the compiled `dist/` binary via `tsx tests/run.ts` and aren't coverage-instrumented. A handful of genuinely unreachable defensive branches (TS-internal invariants — e.g. an aliased import symbol is always fully resolved before its own declarations are ever inspected — that don't hold a second outcome in practice) are marked with `/* v8 ignore */`, with an inline comment explaining why, rather than tested.
 
 **Mutation testing** (`pnpm test:mutation`, Stryker, list in `stryker.conf.json`) covers the files that decide what counts as an event: `src/analysis/sdk/isEventraTrackCall.ts` (only the real SDK class and its `withUser()` and `withRequest()` scopes), the built-in SDK sink, the `check` tip and the scanner's identity counts, besides the detection and config code listed there. Code that is unreachable for v8 is excluded for Stryker too. Tests that call `process.chdir()` are skipped under Stryker (`vitest.stryker.config.ts`), since its worker threads do not support it.
 
-**Unit tests (vitest)** - 79 test files covering core modules:
+**Unit tests (vitest)** - 80 test files covering core modules:
 
 | Module | Covers |
 |---|---|

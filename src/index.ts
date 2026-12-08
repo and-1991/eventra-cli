@@ -3,6 +3,7 @@
 import { Command } from "commander";
 import pkg from "../package.json";
 import { RESPAWN_ENV, exitWhenParentDies, respawnWithMoreHeap } from "./respawn";
+import { printable } from "./core/printable";
 
 // NO_COLOR (https://no-color.org) turns the colors off; chalk reads this when it is first loaded, which is later
 if (process.env.NO_COLOR && !process.env.FORCE_COLOR) process.env.FORCE_COLOR = "0";
@@ -87,7 +88,8 @@ function run(): void {
   program
     .parseAsync()
     .catch((err: unknown) => {
-      console.error(err instanceof Error ? err.message : String(err));
+      // a message can quote a path, a package name or a compiler message from the repository: no escape sequences
+      console.error(printable(err instanceof Error ? err.message : String(err), { keepLines: true }));
       if (process.env.EVENTRA_DEBUG && err instanceof Error && err.stack) console.error(err.stack);
       process.exitCode = 1;
     })

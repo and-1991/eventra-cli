@@ -4,6 +4,7 @@ import ts from "typescript";
 
 import { DocumentRegistry } from "./documentRegistry";
 import { findWorkspacePackages } from "./workspacePackages";
+import { printable } from "../core/printable";
 
 interface CachedSourceFile {
   // content is compared, not the registry version: a removed and re-added file
@@ -36,7 +37,7 @@ function warnMissingExtends(configPath: string, errors: readonly ts.Diagnostic[]
       : /\.nuxt/.test(message)
         ? ' Run "npx nuxt prepare" first.'
         : "";
-    console.warn(`Eventra: ${path.relative(process.cwd(), configPath)} extends a file that does not exist, so its aliases are not resolved and events behind them may be missed: ${message}.${hint}`);
+    console.warn(`Eventra: ${printable(path.relative(process.cwd(), configPath))} extends a file that does not exist, so its aliases are not resolved and events behind them may be missed: ${printable(message)}.${hint}`);
   }
 }
 

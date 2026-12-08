@@ -5,6 +5,7 @@ import path from "path";
 import { randomBytes } from "crypto";
 
 import { MAX_FILE_CHARS, fileLimit } from "../core/fileLimits";
+import { printable } from "../core/printable";
 import { normalizeDynamicEvents } from "../analysis/sdk/eventraSdk";
 import { EventraConfig, FunctionWrapperConfig, SinkRuleConfig } from "../types";
 
@@ -48,7 +49,8 @@ const warnedConfig = new Set<string>();
 function warnConfig(message: string): void {
   if (warnedConfig.has(message)) return;
   warnedConfig.add(message);
-  console.warn(`Eventra: ${message}`);
+  // the message can quote values from eventra.json, a file of the repository: shown as safe text
+  console.warn(`Eventra: ${printable(message)}`);
 }
 
 const entries = (count: number): string => `${count} ${count === 1 ? "entry" : "entries"}`;
@@ -119,7 +121,7 @@ function normalizePlugins(value: unknown): string[] {
       // the plugin loader warns about what is in the config; this is what is left of it after the config is read
       if (typeof item !== "string" && !warnedPluginEntries.has(JSON.stringify(item))) {
         warnedPluginEntries.add(JSON.stringify(item));
-        console.warn(`Eventra: skipping plugin entry ${JSON.stringify(item)}: a plugin is a package name (a string).`);
+        console.warn(`Eventra: skipping plugin entry ${printable(JSON.stringify(item))}: a plugin is a package name (a string).`);
       }
     }
   }

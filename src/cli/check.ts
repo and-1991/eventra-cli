@@ -6,7 +6,7 @@ import { normalizeDynamicEvents } from "../analysis/sdk/eventraSdk";
 import { requireConfig, saveConfig } from "../config/config";
 import { scanProject } from "../core/projectScanner";
 import { buildConfigFromScan } from "../core/scanResults";
-import { describeProblems, hasStrictProblems, plural, reportIgnored, reportPluginNotes, reportRejectedNames, reportNothingScanned, reportPartial, reportSkipped, reportSyntaxErrors, reportUnreadComponents } from "../core/skipped";
+import { describeProblems, hasStrictProblems, plural, printable, reportIgnored, reportPluginNotes, reportRejectedNames, reportNothingScanned, reportPartial, reportSkipped, reportSyntaxErrors, reportUnreadComponents } from "../core/skipped";
 
 function diffSets(found: Set<string>, known: Set<string>): { added: string[]; removed: string[] } {
   return {
@@ -86,15 +86,15 @@ export async function check({ fix = false, strict = false }: { fix?: boolean; st
   if (eventDiff.added.length || eventDiff.removed.length) {
     hasDiff = true;
     console.log(chalk.blue("\nEvents:"));
-    eventDiff.added.forEach((e) => console.log(chalk.red(`+ ${e}`)));
-    eventDiff.removed.forEach((e) => console.log(chalk.yellow(`- ${e}`)));
+    eventDiff.added.forEach((e) => console.log(chalk.red(`+ ${printable(e)}`)));
+    eventDiff.removed.forEach((e) => console.log(chalk.yellow(`- ${printable(e)}`)));
   }
 
   if (wrapperDiff.added.length || wrapperDiff.removed.length) {
     hasDiff = true;
     console.log(chalk.blue("\nFunction wrappers:"));
-    wrapperDiff.added.forEach((w) => console.log(chalk.red(`+ ${w}`)));
-    wrapperDiff.removed.forEach((w) => console.log(chalk.yellow(`- ${w}`)));
+    wrapperDiff.added.forEach((w) => console.log(chalk.red(`+ ${printable(w)}`)));
+    wrapperDiff.removed.forEach((w) => console.log(chalk.yellow(`- ${printable(w)}`)));
   }
 
   reportSkipped(skipped);

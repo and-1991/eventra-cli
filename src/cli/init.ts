@@ -112,8 +112,10 @@ export async function init(
     ? {apiKey: "", endpoint: ""}
     : await inquirer.prompt([
       {
-        type: "input",
+        // hidden like in `send`: a typed or pasted key stays off the screen and out of a screen share or recording
+        type: "password",
         name: "apiKey",
+        mask: "*",
         message: "API Key (optional):",
       },
       {

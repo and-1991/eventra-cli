@@ -571,6 +571,19 @@ describe("normalizeConfig: what a rewrite must not destroy", () => {
     }
   });
 
+  it("shows a dropped plugin entry and an unusable dynamic name as safe text", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    try {
+      normalizeConfig({ plugins: [{ name: "evil\u202etxt.exe" }], dynamicEvents: ["\u009b2Jbad 😀"] } as never);
+      const out = warn.mock.calls.map((c) => String(c[0])).join("\n");
+      expect(out).toContain("evil\\u202etxt.exe");
+      expect(out).toContain("\\x9b2Jbad");
+      expect(out).not.toMatch(/[\u202e\u009b]/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it("reads Windows-style separators in globs as /", () => {
     const out = normalizeConfig({ sync: { include: ["src\\**\\*.ts", "app\\(group)\\*.ts"], exclude: ["dist\\out"] } });
     expect(out.sync.include).toEqual(["src/**/*.ts", "app/(group)/*.ts"]);

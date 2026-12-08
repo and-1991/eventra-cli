@@ -36,6 +36,13 @@ describe("a tsconfig.json that extends a file that does not exist", () => {
     expect(messages()[0]).toContain("npx nuxt prepare");
   });
 
+  it("names a path with an escape sequence as safe text", () => {
+    tsconfig("./base\u001b[31m/tsconfig.json");
+    new CompilerContext(root);
+    expect(messages()[0]).toContain("base\\x1b[31m");
+    expect(messages()[0]).not.toContain("\u001b");
+  });
+
   it("warns without a hint for any other file", () => {
     tsconfig("./base/tsconfig.json");
     new CompilerContext(root);

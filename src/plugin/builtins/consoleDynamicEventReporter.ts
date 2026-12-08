@@ -36,7 +36,7 @@ function calleeName(calleeText: string): string {
 }
 
 function line(occ: DynamicOccurrence, withCause: boolean): string {
-  const values = occ.resolvedValues.length > 0 ? ` (resolved: ${occ.resolvedValues.map(printable).join(", ")})` : "";
+  const values = occ.resolvedValues.length > 0 ? ` (resolved: ${occ.resolvedValues.map((text) => printable(text)).join(", ")})` : "";
   const cause = withCause && occ.cause && CAUSE_TEXT[occ.cause] ? ` [${occ.cause}: ${CAUSE_TEXT[occ.cause]}]` : "";
   const file = displayPath(occ.fileName);
   if (occ.inTemplate) {

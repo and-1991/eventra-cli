@@ -265,6 +265,10 @@ describe("printable", () => {
     expect(printable("a\u202eb\u200bc\u2028d\ufeffe")).toBe("a\\u202eb\\u200bc\\u2028d\\ufeffe");
   });
 
+  it("keeps line breaks and tabs of a multi-line message when asked, and still escapes the rest", () => {
+    expect(printable("a\nb\tc\rd\u001b[2Je\u202ef", { keepLines: true })).toBe("a\nb\tc\\rd\\x1b[2Je\\u202ef");
+  });
+
   it("is applied to a rejected name, so an escape sequence in code is not run by the terminal", () => {
     const lines = formatRejectedNames([{ ...rejected(), name: "evil\u001b]0;pwned\u0007" }], "/p");
     expect(lines.join("\n")).not.toContain("\u001b");

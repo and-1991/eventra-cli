@@ -9,6 +9,7 @@ import { registerConfiguredSinks } from "./builtins/configuredSinks";
 import { registerEventraSdkPlugin } from "./builtins/eventra-sdk";
 import { registerConsoleDynamicEventReporterPlugin } from "./builtins/consoleDynamicEventReporter";
 import { PluginRegistry } from "./registry";
+import { printable } from "../core/printable";
 
 /**
  * The plugins that exist, by name. `eventra.json` (and its `plugins` array) is committed to git, so a name in
@@ -210,7 +211,7 @@ export async function createPluginRegistry(config: EventraConfig): Promise<Plugi
   const listed = new Set<string>();
   for (const spec of entries) {
     if (typeof spec !== "string") {
-      console.warn(`Eventra: skipping plugin entry ${JSON.stringify(spec)}: a plugin is a package name (a string).`);
+      console.warn(`Eventra: skipping plugin entry ${printable(JSON.stringify(spec))}: a plugin is a package name (a string).`);
       continue;
     }
     const trimmed = spec.trim();
@@ -221,7 +222,7 @@ export async function createPluginRegistry(config: EventraConfig): Promise<Plugi
 
     if (!isTrustedPluginSpecifier(trimmed)) {
       console.warn(
-        `Eventra: skipping plugin "${trimmed}" - only the official plugins can be loaded (@eventra_dev/cli-plugin-angular, -astro, -svelte and -vue).${pluginLoadHint(trimmed)}`,
+        `Eventra: skipping plugin "${printable(trimmed)}" - only the official plugins can be loaded (@eventra_dev/cli-plugin-angular, -astro, -svelte and -vue).${pluginLoadHint(trimmed)}`,
       );
       continue;
     }
