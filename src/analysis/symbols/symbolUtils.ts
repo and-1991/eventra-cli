@@ -73,8 +73,12 @@ export function getFunctionSymbol(node: ts.FunctionLikeDeclaration, checker: ts.
   if (ts.isMethodDeclaration(node) && ts.isComputedPropertyName(node.name)) {
     return checker.getSymbolAtLocation(node.name.expression);
   }
-  // const foo = () => {}
-  const parent = node.parent;
+  // const foo = () => {} / const foo = (() => {}) as Fn: the holder is above any parentheses and casts
+  let holderChild: ts.Node = node;
+  while (isExpressionWrapper(holderChild.parent)) {
+    holderChild = holderChild.parent;
+  }
+  const parent = holderChild.parent;
   if (ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name)) {
     return checker.getSymbolAtLocation(parent.name);
   }

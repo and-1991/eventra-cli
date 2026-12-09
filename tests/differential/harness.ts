@@ -49,7 +49,8 @@ export class Rng {
 
 // ---------- file model ----------
 
-type WrapperForm = "function" | "arrow" | "prefix" | "chain" | "none";
+// receiver: not a wrapper, it is given the function that sends (`r(send)` calls `send("rcv.r")`)
+type WrapperForm = "function" | "arrow" | "prefix" | "chain" | "none" | "receiver";
 
 interface WrapperSpec {
   readonly name: string;
@@ -60,9 +61,11 @@ interface WrapperSpec {
 }
 
 interface CallSpec {
-  readonly kind: "wrapper" | "direct" | "directConst" | "dynamic" | "ternary" | "template";
-  readonly from?: string; // file the wrapper is imported from
+  readonly kind: "wrapper" | "direct" | "directConst" | "dynamic" | "ternary" | "template" | "passed";
+  readonly from?: string; // file the wrapper (or, for passed, the receiver) is imported from
   readonly name?: string; // wrapper name
+  // passed: the wrapper handed to the receiver, imported from another file; a local arrow when absent
+  readonly via?: { readonly file: string; readonly name: string };
   readonly event: string;
   readonly other: string;
 }
@@ -104,6 +107,8 @@ function renderWrapper(w: WrapperSpec, file: string, specs: ReadonlyMap<string, 
     }
     case "none":
       return `export function ${w.name}(name: string) { return name; }\n`;
+    case "receiver":
+      return `export function ${w.name}(send: (n: string) => void) { send("rcv.${w.name}"); }\n`;
   }
 }
 
@@ -127,6 +132,16 @@ export function render(file: string, spec: FileSpec, specs: ReadonlyMap<string, 
     for (const w of spec.wrappers) out += renderWrapper(w, file, specs);
     const imported = new Set<string>();
     const lines: string[] = [];
+    // the local name of an imported function, importing it on first use; null when the import is not written
+    const use = (target: string, name: string): string | null => {
+      if (!specs.has(target) && spec.broken !== "badImport" && !spec.alwaysImport) return null;
+      const key = `${target}::${name}`;
+      if (!imported.has(key)) {
+        imported.add(key);
+        out += `import { ${name} as ${name}_${imported.size} } from "${importPath(file, target)}";\n`;
+      }
+      return `${name}_${[...imported].indexOf(key) + 1}`;
+    };
     for (const call of spec.calls) {
       switch (call.kind) {
         case "wrapper": {
@@ -139,6 +154,17 @@ export function render(file: string, spec: FileSpec, specs: ReadonlyMap<string, 
             }
             const alias = `${call.name}_${[...imported].indexOf(key) + 1}`;
             lines.push(`${alias}("${call.event}");`);
+          }
+          break;
+        }
+        case "passed": {
+          const receiver = use(call.from!, call.name!);
+          if (!receiver) break;
+          const via = call.via ? use(call.via.file, call.via.name) : null;
+          if (via) {
+            lines.push(`${receiver}(${via});`);
+          } else {
+            lines.push(`const send_${call.other} = (n: string) => sdk.track(n);\n${receiver}(send_${call.other});`);
           }
           break;
         }
@@ -222,7 +248,7 @@ class Project {
   }
 
   private randomWrapper(): WrapperSpec {
-    const forms: WrapperForm[] = ["function", "function", "arrow", "prefix", "chain", "none"];
+    const forms: WrapperForm[] = ["function", "function", "arrow", "prefix", "chain", "none", "receiver"];
     const form = this.rng.pick(forms);
     const name = `w${this.rng.int(40)}`;
     if (form === "chain") {
@@ -236,7 +262,7 @@ class Project {
   }
 
   private randomCall(): CallSpec {
-    const kind = this.rng.pick(["wrapper", "wrapper", "wrapper", "direct", "directConst", "dynamic", "ternary", "template"] as const);
+    const kind = this.rng.pick(["wrapper", "wrapper", "wrapper", "direct", "directConst", "dynamic", "ternary", "template", "passed"] as const);
     const event = this.event();
     const other = `${this.rng.int(1000)}`;
     if (kind === "wrapper") {
@@ -245,6 +271,18 @@ class Project {
       const ws = from ? this.wrappersOf(from) : [];
       if (from && ws.length) {
         return { kind, from, name: this.rng.pick(ws).name, event, other };
+      }
+      return { kind: "direct", event, other };
+    }
+    if (kind === "passed") {
+      const libs = this.libs();
+      const from = libs.length ? this.rng.pick(libs) : undefined;
+      const ws = from ? this.wrappersOf(from) : [];
+      if (from && ws.length) {
+        const viaFile = this.rng.chance(0.5) ? this.rng.pick(libs) : undefined;
+        const viaWs = viaFile ? this.wrappersOf(viaFile) : [];
+        const via = viaFile && viaWs.length ? { file: viaFile, name: this.rng.pick(viaWs).name } : undefined;
+        return { kind, from, name: this.rng.pick(ws).name, via, event, other };
       }
       return { kind: "direct", event, other };
     }

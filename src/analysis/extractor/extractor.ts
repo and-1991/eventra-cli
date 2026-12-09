@@ -10,6 +10,7 @@ import {ResolvedCallCache} from "../cache/resolvedCallCache";
 import {ReturnPropagationCache} from "../cache/returnPropagationCache";
 import {WrapperRegistry} from "../symbols/wrapperRegistry";
 import {extractPropagationEvents} from "./propagationExtractor";
+import {extractPassedFunctionEvents, PassedFunctionContext} from "./passedFunctionExtractor";
 import {wrapperName} from "../symbols/symbolUtils";
 import {eventNameRejection, normalizeEventName} from "../shared/eventValidation";
 import {DynamicOccurrence, RejectedName, recordDynamicOccurrence, recordRejectedName} from "../shared/dynamicOccurrence";
@@ -36,10 +37,12 @@ export function extractEvents(index: FileSemanticIndex, checker: ts.TypeChecker,
     }
   }
   const propagationVisited = new Set<ts.Signature>();
+  const passedFunctions: PassedFunctionContext = {checker, registry: wrapperRegistry, callCache: resolvedCallCache, returnCache: returnPropagationCache, evaluationCache, exportCache, events, dynamicOccurrences, rejectedNames};
 
   function visit(node: ts.Node): void {
     if (ts.isCallExpression(node) || ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
       extractPropagationEvents(node, checker, wrapperRegistry, resolvedCallCache, returnPropagationCache, evaluationCache, exportCache, events, propagationVisited, dynamicOccurrences, rejectedNames);
+      extractPassedFunctionEvents(node, passedFunctions);
     }
     ts.forEachChild(node, visit);
   }

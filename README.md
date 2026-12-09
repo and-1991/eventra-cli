@@ -8,7 +8,7 @@
   <a href="https://www.npmjs.com/package/@eventra_dev/eventra-cli"><img alt="npm version" src="https://img.shields.io/npm/v/@eventra_dev/eventra-cli.svg?style=flat-square&color=blue"></a>
   <a href="https://www.npmjs.com/package/@eventra_dev/eventra-cli"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@eventra_dev/eventra-cli.svg?style=flat-square&color=blue"></a>
   <a href="https://github.com/and-1991/eventra-cli/actions/workflows/test.yml"><img alt="tests" src="https://img.shields.io/github/actions/workflow/status/and-1991/eventra-cli/test.yml?branch=main&label=tests&style=flat-square&logo=vitest&logoColor=white"></a>
-  <img alt="unit tests" src="https://img.shields.io/badge/unit-1528%20passing-brightgreen?style=flat-square&logo=vitest&logoColor=white">
+  <img alt="unit tests" src="https://img.shields.io/badge/unit-1545%20passing-brightgreen?style=flat-square&logo=vitest&logoColor=white">
   <img alt="e2e fixtures" src="https://img.shields.io/badge/e2e-14%20fixtures-brightgreen?style=flat-square">
   <img alt="coverage" src="https://img.shields.io/badge/coverage-100%25%20(unit)-brightgreen?style=flat-square&logo=vitest&logoColor=white">
   <img alt="node" src="https://img.shields.io/node/v/@eventra_dev/eventra-cli?style=flat-square&color=darkgreen&logo=node.js&logoColor=white">
@@ -16,7 +16,7 @@
   <img alt="license" src="https://img.shields.io/npm/l/@eventra_dev/eventra-cli?style=flat-square&color=lightgrey">
 </p>
 
-Eventra CLI statically discovers analytics events from [**@eventra_dev/eventra-sdk**](https://www.npmjs.com/package/@eventra_dev/eventra-sdk) usage in your codebase — including function wrappers and cross-file propagation chains.
+Eventra CLI statically discovers analytics events from [**@eventra_dev/eventra-sdk**](https://www.npmjs.com/package/@eventra_dev/eventra-sdk) usage in your codebase - including function wrappers and cross-file propagation chains.
 
 ---
 
@@ -124,6 +124,25 @@ trackEvent("checkout_started");
 
 Functions handed back by a hook count too (`const analytics = useAnalytics(); analytics.capture("x")`, where the hook ends with `return { capture }`, or hands back a function through `useCallback` or `useMemo`, returned directly or kept in a variable first, as a typed capture hook does; also as a member of the returned object, `return { track: useCallback(...) }` or `useMemo(() => ({ track }), [])`, and taken out with `const { track } = useTrack()`, even when the `react` types are not installed), and so does a library loaded on demand (`import("posthog-js").then(({ default: ph }) => ph.capture(name))`, `await import(...)`).
 
+A tracking function kept behind a type cast is followed the same way: `const capture = useCapture() as Capture`, `<Capture>useCapture()`, `useCapture()!` or `satisfies`, and a wrapper written as `const track = ((name) => posthog.capture(name)) as Track`.
+
+A tracking function handed to another function as a value counts as well. The name is written inside that function, and the function it is sent with comes from the caller:
+
+```ts
+function handleMetric(capture: Capture, size: number) { capture("json_viewer:slow_expand", { size }); }
+async function download({ capture }: { capture: Capture }) { capture("session:download"); }
+
+const capture = usePostHogClientCapture();
+handleMetric(capture, 5);          // found: "json_viewer:slow_expand"
+await download({ capture });       // found: "session:download"
+
+// a callback prop the component calls with its own tracker
+<DeleteButton captureOpen={(capture) => capture("monitors:delete_form_open")} />
+// inside DeleteButton: const capture = usePostHogClientCapture(); captureOpen(capture);
+```
+
+It is followed as a plain argument, a member of an object (`{ capture }`, `{ capture: send }`, `options.capture(...)`), a callback called with the tracker, and on through further functions, handed on up to four times. A name the caller passes along (`send(capture, "x")` with `function send(capture, name) { capture(name) }`) is read too, and one it cannot know is listed as a dynamic name at the call in your file that hands the tracker over (`send(capture, name)`). This works from the code alone, so it does not need the types of the tracker (a hand-written function type, or `react` not installed).
+
 ### Props and inputs of any name
 
 A component that sends one of its props (an input, in Angular) to a tracking call is found at every place it is used, whatever the prop is called - it does not have to be `event`. The CLI looks at what the component does with the prop, not at its name:
@@ -152,7 +171,7 @@ These are limits, not bugs: the component is scanned as before, so nothing alrea
 | Astro | `define:vars` that is not an object written out (`define:vars={vars}`) or a script that has imports of its own; boolean attributes; template literals in props (on `event` they are read); member tags (`<Foo.Bar>`); non-default imports; a value `export` or an import after code in the frontmatter; a prop put into an attribute string (`onclick={`track("${x}")`}`) is text, not a call |
 | Angular | an inline `template:` with `${}` in it; a child reached only through an NgModule in another folder; `inputs: []` metadata; directives; aliases that are not plain identifiers; class selectors and `:not()` |
 
-A name has to be a plain string the CLI can resolve. Anything it cannot is listed under "Dynamic event names" after `sync` and `check` instead of becoming an event. A tracking call inside a wrapper or component itself is listed apart, under "Inside a wrapper": what it tracks is whatever each caller passes, the callers that pass a literal are found, and a caller that passes something it does not know is listed above on its own line. A name that is not known where it is written says why: `env` (read from `process.env` and the like), `variable`, `template` (a template string with an unknown part), `call` (the result of a call) or `expression`. Only those count for `--strict`.
+A name has to be a plain string the CLI can resolve. Anything it cannot is listed under "Dynamic event names" after `sync` and `check` instead of becoming an event. A tracking call inside a wrapper or component itself is listed apart, under "Inside a wrapper": what it tracks is whatever each caller passes, the callers that pass a literal are found, and a caller that passes something it does not know is listed above on its own line. A name that is not known where it is written says why: `env` (read from `process.env` and the like), `variable`, `template` (a template string with an unknown part), `call` (the result of a call), `expression`, `callback` (a parameter of a function given to `forEach`, `map` and the like) or `pattern` (a parameter taken apart by an array pattern, or a `...rest` inside a tuple, whose callers are not read). Only those count for `--strict`.
 
 ### Monorepos
 
@@ -287,8 +306,8 @@ Detection reads dependencies only. A tag pasted straight into the HTML (a Segmen
 
 Full project scan → updates `eventra.json`:
 
-- `events` — discovered event names
-- `functionWrappers` — detected wrapper functions
+- `events` - discovered event names
+- `functionWrappers` - detected wrapper functions
 
 A file that cannot be analysed (a broken `.vue`, `.svelte`, `.astro` or `.html`, or an unreadable file) is skipped, and `sync` prints one summary at the end listing each skipped file and why. While anything is skipped, events already in `eventra.json` are kept, because a missing event may simply live in a skipped file. The exit code stays `0`; `eventra sync --strict` exits `1` if any file was skipped, a file has a syntax error, an event name was rejected, a file is over the size limit (it is not analysed, and its events leave the catalog), a `.vue`, `.svelte` or `.astro` file is not read because no plugin handles it, or a dynamic name could not be resolved at all (see [Dynamic names](#dynamic-names)).
 
@@ -312,7 +331,7 @@ When the code calls the SDK's `track()` but no call can carry a user id (none pa
 
 #### Dynamic names
 
-A name computed at run time (`track(getName())`, a remote import, `import()`) cannot be read from the code. List the names such a call can produce in `dynamicEvents` in `eventra.json`: they count as found events, so `sync`, `check` and `watch` agree on them, and `--strict` stops failing on the dynamic names it lists. Declaring them is your acknowledgement that the list is complete.
+A name computed at run time (`track(getName())`, a remote import, `import()`) cannot be read from the code. List the names such a call can produce in `dynamicEvents` in `eventra.json`: they count as found events, so `sync`, `check` and `watch` agree on them, and once the list is not empty `--strict` no longer fails on any dynamic name, listed or not. Declaring them is your acknowledgement that the list is complete.
 
 ```json
 { "dynamicEvents": ["checkout.started", "checkout.completed"] }
@@ -338,7 +357,7 @@ Uploads `events` from config to the Eventra API. Requires an API key. With no `e
 
 **API key resolution** (checked in this order, never written to `eventra.json`):
 
-1. `EVENTRA_API_KEY` environment variable — recommended for CI
+1. `EVENTRA_API_KEY` environment variable - recommended for CI
 2. `eventra.local.json` (created by `eventra init`/`eventra send`, automatically gitignored)
 3. legacy inline `apiKey` in `eventra.json` (deprecated; `sync`, `check`, `watch` and `send` print a warning when it is set. If a real key was ever committed, create a new one in the dashboard and revoke the old one)
 
@@ -373,7 +392,7 @@ Network resilience:
 
 ## Plugins
 
-The CLI core is framework-agnostic. Extensions are **separate npm packages** with their own types — the CLI loads them from `eventra.json` and adapts their output internally.
+The CLI core is framework-agnostic. Extensions are **separate npm packages** with their own types - the CLI loads them from `eventra.json` and adapts their output internally.
 
 ### Vue (`.vue` SFC)
 
@@ -397,7 +416,7 @@ The plugin:
 
 - parses each `.vue` file with the real Vue compiler (`@vue/compiler-sfc`) into a single virtual TypeScript module combining `<script>`/`<script setup>`
 - extracts `track()` calls from the script exactly like a regular `.ts` file (direct calls, wrappers, propagation)
-- detects `event="feature_name"` attributes in `<template>` — both literal and dynamic (`:event="expr"`); dynamic bindings resolve through the same module scope as the script, or surface as a dynamic occurrence if unresolvable
+- detects `event="feature_name"` attributes in `<template>` - both literal and dynamic (`:event="expr"`); dynamic bindings resolve through the same module scope as the script, or surface as a dynamic occurrence if unresolvable
 - reads calls written anywhere in the template: `@click`/`v-on` handlers (several statements, multi-line arrows), `{{ }}` interpolations and the expressions of `v-bind`, `v-if`, `v-show`, `v-model`, `v-html`, `v-text`
 - Nuxt `.vue` files (pages/layouts/components) are handled the same way; auto-imported composables resolve once the project has run `nuxt prepare`/`nuxt dev`
 - finds a prop of any name that a `<script setup>` component (`defineProps`) or an Options API component (`props: [...]` read as `this.x`) sends to a tracking call, at every place the component is imported and used; components that are not imported are not followed (see [Props and inputs of any name](#props-and-inputs-of-any-name))
@@ -487,7 +506,7 @@ Plugins are resolved from your project's `node_modules` (same as any dependency)
 }
 ```
 
-The plugin package must be built (`dist/`) before use. Unpublished plugins work the same way — only the install source differs.
+The plugin package must be built (`dist/`) before use. Unpublished plugins work the same way - only the install source differs.
 
 ### Plugin contract (for authors)
 
@@ -501,7 +520,7 @@ External plugins export an object (or factory) with:
 | `transform({ path, source })` | Returns `{ modules: [{ path, content }] }`, and optionally `notes` (hints, never a failure), `partial` (why the file was read only in part: listed, makes the scan not clean and fails `--strict`) and `dependsOn` (other files the modules were built from: `watch` rescans the file when one of them changes) |
 | `staticSinks?` | Declarative callee-based sink rules (CLI converts to internal detectors) |
 
-No dependency on `@eventra_dev/eventra-cli` is required — the host CLI loads the plugin, converts `staticSinks` into its own internal sink detectors, and calls `transform()` on matching files; the plugin never imports anything from the CLI itself.
+No dependency on `@eventra_dev/eventra-cli` is required - the host CLI loads the plugin, converts `staticSinks` into its own internal sink detectors, and calls `transform()` on matching files; the plugin never imports anything from the CLI itself.
 
 **Only the four official plugins can be loaded** (`@eventra_dev/cli-plugin-angular`, `-astro`, `-svelte` and `-vue`). `eventra.json` is meant to be committed to git, so its `plugins` array is effectively PR-editable; since the CLI `import()`s whatever is listed there, an arbitrary specifier would be arbitrary code execution on every machine that runs `sync`/`check`/`watch`. Those are the only names the CLI loads (a new plugin needs a new CLI release that lists it), and `@eventra_dev` is an npm scope only the Eventra maintainers can publish to. Before importing, the CLI also reads the `name` in the installed package's own `package.json`: a package that calls itself something else (an npm alias such as `"@eventra_dev/cli-plugin-vue": "npm:other-package"`, or a git dependency of another package) is refused with a message. A plugin folder that git tracks, such as a `node_modules` committed to the repository, is refused too, because a package that npm, pnpm or yarn installed is not in git (set `EVENTRA_ALLOW_TRACKED_PLUGINS=1` for a repository that holds the plugin's own source; if git cannot be run or the folder is not in a repository, nothing is known and the plugin loads). A `file:` dependency can still claim the official name in its `package.json` and be loaded. Review changes to `package.json` and the lockfile as you would for any dependency (they can run install scripts anyway). Any other entry in `plugins` is skipped with a console warning instead of being imported - third-party/community plugins aren't supported today. A plugin listed twice is loaded once, an entry that is not a string is skipped with a warning, and a plugin that cannot be loaded stops the scan with one line naming it (`EVENTRA_DEBUG=1` adds the stack).
 
@@ -526,20 +545,20 @@ No dependency on `@eventra_dev/eventra-cli` is required — the host CLI loads t
 }
 ```
 
-This is the full shape. `apiKey` and `endpoint` are optional and `eventra init` writes neither (the key lives in `EVENTRA_API_KEY` or `eventra.local.json`, and `send` uses Eventra Cloud when there is no `endpoint`; a saved file leaves out an empty one). A file written by `eventra init` always has `plugins` (an empty list when no framework plugin is enabled) and only contains `sinks` and `dynamicEvents` when they are not empty, and `sync.maxFileSize` only when it differs from the default (and its `sync.exclude` also lists `coverage`, test files and `__tests__` / `__mocks__` folders); add them by hand when needed.
+This is the full shape. `apiKey` and `endpoint` are optional and `eventra init` writes neither (the key lives in `EVENTRA_API_KEY` or `eventra.local.json`, and `send` uses Eventra Cloud when there is no `endpoint`; a saved file leaves out an empty one). A file written by `eventra init` always has `plugins` (an empty list when no framework plugin is enabled) and only contains `sinks` and `dynamicEvents` when they are not empty, and `sync.maxFileSize` only when it differs from the default (and its `sync.exclude` also lists `coverage`, `.svelte-kit`, `.astro`, `.angular`, test files and `__tests__` / `__mocks__` folders); add them by hand when needed.
 
 | Field | Description |
 |-------|-------------|
-| `apiKey` | Legacy inline API key — leave empty. Use `EVENTRA_API_KEY` or `eventra.local.json` instead (see [`eventra send`](#eventra-send)) so a real key never ends up in this committed file |
+| `apiKey` | Legacy inline API key - leave empty. Use `EVENTRA_API_KEY` or `eventra.local.json` instead (see [`eventra send`](#eventra-send)) so a real key never ends up in this committed file |
 | `endpoint` | Custom `eventra send` target (e.g. self-hosted). `EVENTRA_ENDPOINT` overrides it. Non-default values from this file need one-time local approval, and a non-local `http` endpoint produces a warning - see [`eventra send`](#eventra-send) |
 | `plugins` | The names of the official plugins to `import()` at startup (`@eventra_dev/cli-plugin-angular`, `-astro`, `-svelte`, `-vue`). Anything else is skipped (see [Plugin contract](#plugin-contract-for-authors)) |
 | `sinks` | Third-party analytics calls to treat as event sources, e.g. `[{ "preset": "posthog" }]` (see [Third-party analytics](#third-party-analytics-sinks)) |
 | `dynamicEvents` | Names that a computed `track(...)` call can produce, declared by hand (see [Dynamic names](#dynamic-names)) |
 | `sync.maxFileSize` | Largest file, in characters, that is analysed. Default 2,000,000; a bigger file is listed as ignored |
 | `sync.include` | Base glob patterns; plugin `includeGlobs` are merged automatically. Default: `**/*.{ts,tsx,js,jsx,mjs,cjs,mts,cts}`. Write `/` in a pattern; a Windows-style `\` is read as `/`. A single string is read as a list of one. A framework plugin adds its own globs (`**/*.vue` and so on): they are limited by `sync.exclude`, not by `sync.include`, so a narrowed `include` does not stop component files elsewhere from being read |
-| `sync.exclude` | Paths skipped during scan. Default for a config that has none: `node_modules`, `dist`, `.next`, `.git`. `eventra init` writes a longer list into a new `eventra.json`: that plus `coverage`, test files (`**/*.{test,spec}.{ts,tsx,js,jsx}`) and `__tests__`/`__mocks__` folders. A plain name such as `dist` (or `dist/`) matches at any depth (nested `packages/*/dist` too); `/dist` or `./dist` is the folder at the project root; entries containing `/` or glob characters are used as written. `node_modules` is never scanned, whether you list it or not |
+| `sync.exclude` | Paths skipped during scan. Default for a config that has none: `node_modules`, `dist`, `.next`, `.git`. `eventra init` writes a longer list into a new `eventra.json`: that plus `coverage`, the folders frameworks generate (`.svelte-kit`, `.astro`, `.angular`), test files (`**/*.{test,spec}.{ts,tsx,js,jsx}`) and `__tests__`/`__mocks__` folders. A plain name such as `dist` (or `dist/`) matches at any depth (nested `packages/*/dist` too); `/dist` or `./dist` is the folder at the project root; entries containing `/` or glob characters are used as written. `node_modules` is never scanned, whether you list it or not |
 
-`eventra init`/`eventra send` never write a real key into this file — they write to `eventra.local.json` instead, which is automatically added to `.gitignore`.
+`eventra init`/`eventra send` never write a real key into this file - they write to `eventra.local.json` instead, which is automatically added to `.gitignore`.
 
 ---
 
@@ -549,7 +568,7 @@ This is the full shape. `apiKey` and `endpoint` are optional and `eventra init` 
 2. Glob project files (`sync.include` + plugin `includeGlobs`).
 3. Run file preprocessors (e.g. `.vue` → virtual `.ts` modules).
 4. Load sources into an incremental TypeScript program (with SDK type shim).
-5. **Phase 1** — find `Eventra` instances from `@eventra_dev/eventra-sdk` and register function wrappers that call `.track()`.
+5. **Phase 1** - find `Eventra` instances from `@eventra_dev/eventra-sdk` and register function wrappers that call `.track()`.
 6. **Phase 2** - resolve static event names and wrapper propagation chains, a wrapper that calls another wrapper included (sink detector chain includes plugin sinks).
 7. Write results to `eventra.json`.
 
@@ -570,13 +589,13 @@ Scan time and memory grow with the project: a repository of several thousand fil
 
 ## Test Coverage
 
-Two test layers, **1528 unit tests + 14 e2e fixtures + 3 `check` exit-code scenarios + 1 `watch` scenario**.
+Two test layers, **1545 unit tests + 14 e2e fixtures + 3 `check` exit-code scenarios + 1 `watch` scenario**.
 
-**100% statement/branch/function/line coverage** (v8 provider, `pnpm test:coverage`), enforced via a `coverage.thresholds` block in `vitest.config.ts` so a regression fails the build instead of silently slipping under 100%. This measures the vitest unit layer only; the e2e/`check`/`watch` fixtures run against the compiled `dist/` binary via `tsx tests/run.ts` and aren't coverage-instrumented. A handful of genuinely unreachable defensive branches (TS-internal invariants — e.g. an aliased import symbol is always fully resolved before its own declarations are ever inspected — that don't hold a second outcome in practice) are marked with `/* v8 ignore */`, with an inline comment explaining why, rather than tested.
+**100% statement/branch/function/line coverage** (v8 provider, `pnpm test:coverage`), enforced via a `coverage.thresholds` block in `vitest.config.ts` so a regression fails the build instead of silently slipping under 100%. This measures the vitest unit layer only; the e2e/`check`/`watch` fixtures run against the compiled `dist/` binary via `tsx tests/run.ts` and aren't coverage-instrumented. A handful of genuinely unreachable defensive branches (TS-internal invariants - e.g. an aliased import symbol is always fully resolved before its own declarations are ever inspected - that don't hold a second outcome in practice) are marked with `/* v8 ignore */`, with an inline comment explaining why, rather than tested.
 
-**Mutation testing** (`pnpm test:mutation`, Stryker, list in `stryker.conf.json`) covers the files that decide what counts as an event: `src/analysis/sdk/isEventraTrackCall.ts` (only the real SDK class and its `withUser()` and `withRequest()` scopes), the built-in SDK sink, the `check` tip and the scanner's identity counts, besides the detection and config code listed there. Code that is unreachable for v8 is excluded for Stryker too. Tests that call `process.chdir()` are skipped under Stryker (`vitest.stryker.config.ts`), since its worker threads do not support it.
+**Mutation testing** (`pnpm test:mutation`, Stryker, list in `stryker.conf.json`) covers the files that decide what counts as an event: `src/analysis/sdk/isEventraTrackCall.ts` (only the real SDK class and its `withUser()` and `withRequest()` scopes), the built-in SDK sink, the `check` tip, the scanner's identity counts and `src/analysis/extractor/passedFunctionExtractor.ts` (a tracking function handed to another function), besides the detection and config code listed there. Code that is unreachable for v8 is excluded for Stryker too. Tests that call `process.chdir()` are skipped under Stryker (`vitest.stryker.config.ts`), since its worker threads do not support it.
 
-**Unit tests (vitest)** - 80 test files covering core modules:
+**Unit tests (vitest)** - 82 test files covering core modules:
 
 | Module | Covers |
 |---|---|
@@ -600,8 +619,11 @@ Two test layers, **1528 unit tests + 14 e2e fixtures + 3 `check` exit-code scena
 | `SDK class origin` | Only the SDK's own `Eventra` class counts: one declared in the CLI's `declare module "@eventra_dev/eventra-sdk"` stand-in or in a `.d.ts` of the installed package (a workspace link included); a class of your own named `Eventra`, or a folder called `eventra-sdk`, does not |
 | `cross-file SDK detection` | Direct `.track()` and wrapper calls resolve across files even when the call-site file never imports the SDK package itself |
 | `dynamic event reporter` | Dynamic vs. static call classification, end-to-end `registerDynamicEventReporter` invocation |
-| `load plugins` | Trusted-specifier allowlist (`^@eventra_dev\/cli-plugin-[a-z0-9]+(?:-[a-z0-9]+)*$`), accepted/rejected plugin shapes |
+| `load plugins` | Only the four official plugin names are loaded, a package installed under that name that calls itself something else is refused, accepted/rejected plugin shapes |
+| `plugin committed to git` | A plugin folder tracked by git is refused (`EVENTRA_ALLOW_TRACKED_PLUGINS=1` allows it), an installed one loads, the repository's git config does not run |
 | `Nuxt auto-import compatibility` | Ambient `declare const x: typeof import(...)` shape resolution - a hand-written fixture; a real `nuxt prepare` project was also verified manually, but that check is not automated |
+| `cast wrappers` | A hook result or a wrapper kept behind `as`, `<T>`, `!`, `satisfies` or parentheses, a hook over a hook that casts the inner result (as Langfuse's `useEvalCapture`), and a cast of something that is not a call or a function |
+| `passed functions` | A tracking function given as an argument, as a member of an object (short, renamed, `options.capture`), to a callback prop the component calls, and on through a second function; a name passed along, an unknown one reported with its cause, values that are not tracking functions, a cycle, and `{ capture }` when the hook's types are lost |
 | `wrapper rest tuple` | `function track(...[event, props])`: the name at its place in the tuple (after other parameters, with a hole, through a local `const`, an object pattern inside the tuple, another wrapper), and what is not followed: a nested `...rest` in the tuple, an array pattern in it, a name that is not one of the tuple's. A call that sends such a name is listed as a dynamic event name with the cause `pattern`, because the calls of that function are not read |
 | `nested const objects` | `E.A.name` through a `const` object (any depth, `as const`, element access, imported, re-exported, renamed through another `const`), and what stays dynamic: `let`, a value from a call, a missing or computed key, a spread of an unknown object, constants that refer back to each other |
 | `property propagation` | Direct/optional/nested property access, destructured/aliased/nested-destructured params, element access, enum member access (same-file and cross-file), wrapper detection surviving a cast/non-null assertion, and direct object-literal payloads to `track()` staying ignored (including when cast) |

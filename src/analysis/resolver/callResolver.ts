@@ -6,7 +6,7 @@ import {ResolvedCallCache} from "../cache/resolvedCallCache";
 import {ResolvedExportCache} from "../cache/resolvedExportCache";
 import {unwrapExpression} from "../shared/utils";
 import {renderMethodOf} from "../symbols/classComponent";
-import {hookMemoValue, hookProvidedFunction, unwrapComponentWrapper, unwrapHookCallback} from "../symbols/symbolUtils";
+import {getValueSymbol, hookMemoValue, hookProvidedFunction, unwrapComponentWrapper, unwrapHookCallback} from "../symbols/symbolUtils";
 
 function isFunctionLike(node: ts.Node): node is ts.FunctionLikeDeclaration {
   return (ts.isFunctionDeclaration(node) || ts.isMethodDeclaration(node) || ts.isArrowFunction(node) || ts.isFunctionExpression(node));
@@ -150,16 +150,15 @@ function resolveDeclaration(declaration: ts.Declaration, checker: ts.TypeChecker
   if (isFunctionLike(declaration)) {
     return declaration;
   }
-  // const foo = () => {}
-  if (ts.isVariableDeclaration(declaration) && declaration.initializer && isFunctionLike(declaration.initializer)) {
-    return declaration.initializer;
-  }
+  // class field = (() => {}) as Fn / { track: (() => {}) as Fn }: the function behind any cast
+  const raw = (declaration as { readonly initializer?: ts.Expression }).initializer;
+  const initializer = raw && unwrapExpression(raw);
   // const foo = useCallback((n) => ..., []) / useMemo(() => (n) => ..., []): the function the hook hands back
   const provided = ts.isVariableDeclaration(declaration) && declaration.initializer ? hookProvidedFunction(declaration.initializer) : null;
   if (provided) {
     return provided;
   }
-  // const Button = memo(() => {}) / forwardRef((props, ref) => {})
+  // const foo = () => {} / const Button = memo(() => {}) / forwardRef((props, ref) => {}), behind any cast
   if (ts.isVariableDeclaration(declaration) && declaration.initializer) {
     const component = unwrapComponentWrapper(declaration.initializer);
     if (component) {
@@ -167,12 +166,14 @@ function resolveDeclaration(declaration: ts.Declaration, checker: ts.TypeChecker
     }
   }
   // class field = () => {}
-  if (ts.isPropertyDeclaration(declaration) && declaration.initializer && isFunctionLike(declaration.initializer)) {
-    return declaration.initializer;
+  // Stryker disable next-line LogicalOperator: equivalent, a function initializer of any other declaration is the function it holds too
+  if (ts.isPropertyDeclaration(declaration) && initializer && isFunctionLike(initializer)) {
+    return initializer;
   }
   // { trackFeature() {} }
-  if (ts.isPropertyAssignment(declaration) && declaration.initializer && isFunctionLike(declaration.initializer)) {
-    return declaration.initializer;
+  // Stryker disable next-line LogicalOperator: equivalent, as above
+  if (ts.isPropertyAssignment(declaration) && initializer && isFunctionLike(initializer)) {
+    return initializer;
   }
   // { track: useCallback((n) => ..., []) }: a member that holds the function a hook hands back
   const providedMember = ts.isPropertyAssignment(declaration) ? hookProvidedFunction(declaration.initializer) : null;
@@ -215,8 +216,8 @@ function getExpressionSymbol(expression: ts.Expression, checker: ts.TypeChecker)
   if (ts.isElementAccessExpression(expression) && expression.argumentExpression) {
     return checker.getSymbolAtLocation(expression.argumentExpression);
   }
-  // track()
-  return checker.getSymbolAtLocation(expression);
+  // track(), and `capture` in `{ capture }`, which stands for the variable, not for the property it makes
+  return ts.isIdentifier(expression) ? getValueSymbol(expression, checker) : checker.getSymbolAtLocation(expression);
 }
 
 export function resolveFunctionFromCall(expression: ts.Expression, checker: ts.TypeChecker, callCache: ResolvedCallCache, exportCache: ResolvedExportCache, hops = 0): ts.FunctionLikeDeclaration | null {
@@ -248,10 +249,11 @@ export function resolveFunctionFromCall(expression: ts.Expression, checker: ts.T
   // declaration resolution
   const declarations = symbol.getDeclarations() ?? [];
   for (const declaration of declarations) {
-    // const track = useTracker(); track("x")
+    // const track = useTracker(); track("x") / const track = useTracker() as Fn
+    const initializer = ts.isVariableDeclaration(declaration) && declaration.initializer ? unwrapExpression(declaration.initializer) : undefined;
     const resolved = resolveDeclaration(declaration, checker) ?? (
-      ts.isVariableDeclaration(declaration) && declaration.initializer && ts.isCallExpression(declaration.initializer)
-        ? resolveReturnedFunction(declaration.initializer, checker, callCache, exportCache, hops)
+      initializer && ts.isCallExpression(initializer)
+        ? resolveReturnedFunction(initializer, checker, callCache, exportCache, hops)
         : ts.isBindingElement(declaration)
           ? resolveBinding(declaration, checker, callCache, exportCache, hops)
           : null

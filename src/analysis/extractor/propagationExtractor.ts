@@ -10,6 +10,7 @@ import {ResolvedExportCache} from "../cache/resolvedExportCache";
 import {EvaluationCache} from "../cache/evaluationCache";
 import {ReturnPropagationCache} from "../cache/returnPropagationCache";
 import {getValueSymbol} from "../symbols/symbolUtils";
+import {unwrapExpression} from "../shared/utils";
 import {eventNameRejection, normalizeEventName} from "../shared/eventValidation";
 import {DynamicOccurrence, RejectedName, recordDynamicOccurrence, recordRejectedName} from "../shared/dynamicOccurrence";
 import {objectLiteralOf, objectPropertyValue} from "../shared/objectLiteral";
@@ -78,7 +79,31 @@ export function extractPropagationEvents(call: WrapperCallSite, checker: ts.Type
   }
 }
 
-function extractPropagation(propagation: WrapperPropagation, call: WrapperCallSite, form: CallForm, checker: ts.TypeChecker, evaluationCache: EvaluationCache, resolvedCallCache: ResolvedCallCache, returnPropagationCache: ReturnPropagationCache, exportCache: ResolvedExportCache, events: Set<string>, dynamicOccurrences: DynamicOccurrence[], rejectedNames: RejectedName[]): void {
+/**
+ * A name given from further out stands for what was given (`send(capture, unknown)` makes `name` in `capture(name)`
+ * the variable `unknown`), so the reason a name is not known is told about that value, not about the parameter.
+ */
+function boundValue(expression: ts.Expression, outerBindings: ReadonlyMap<ts.Symbol, ts.Expression> | undefined, checker: ts.TypeChecker): ts.Expression {
+  let current = expression;
+  // a few renames at most; a name bound to itself stops the loop
+  // Stryker disable next-line all: defensive, bindings never form a cycle
+  for (let renames = 0; renames < 8; renames++) {
+    const value = unwrapExpression(current);
+    const symbol = ts.isIdentifier(value) ? getValueSymbol(value, checker) : undefined;
+    const bound = symbol && outerBindings?.get(symbol);
+    // Stryker disable next-line ConditionalExpression: defensive, as above
+    if (!bound || bound === current) break;
+    current = bound;
+  }
+  return current;
+}
+
+/**
+ * Reads the event names one wrapper call passes. `outerBindings` are the parameters of the functions around the call
+ * that are known from a call further out (see `passedFunctionExtractor`), so a name forwarded through them resolves;
+ * `reportAt` is that call, where a name that is not known or not accepted is reported.
+ */
+export function extractPropagation(propagation: WrapperPropagation, call: WrapperCallSite, form: CallForm, checker: ts.TypeChecker, evaluationCache: EvaluationCache, resolvedCallCache: ResolvedCallCache, returnPropagationCache: ReturnPropagationCache, exportCache: ResolvedExportCache, events: Set<string>, dynamicOccurrences: DynamicOccurrence[], rejectedNames: RejectedName[], outerBindings?: ReadonlyMap<ts.Symbol, ts.Expression>, reportAt: WrapperCallSite = call): void {
   // Call site can omit the argument and rely on the parameter's own default
   // value (`function f(event = "x") {}` called as `f()`) - that default is a
   // real static literal, so fall back to it instead of dropping the call site.
@@ -87,6 +112,10 @@ function extractPropagation(propagation: WrapperPropagation, call: WrapperCallSi
     return;
   }
   const context = createEvaluationContext();
+  // Stryker disable next-line ArrayDeclaration: equivalent, an entry of the fallback is never a symbol any name is bound to
+  for (const [symbol, value] of outerBindings ?? []) {
+    context.parameterBindings.set(symbol, value);
+  }
   let directTarget: ts.Expression | undefined;
   if (propagation.viaAlias) {
     // `const { track } = props; sdk.track(track)`: the sink's own node is a local, not the parameter,
@@ -148,12 +177,13 @@ function extractPropagation(propagation: WrapperPropagation, call: WrapperCallSi
     if (normalized) {
       events.add(normalized);
     } else {
-      recordRejectedName(call, callSiteExpression(call)!.getText(), value, eventNameRejection(value)!, rejectedNames);
+      recordRejectedName(reportAt, callSiteExpression(reportAt)!.getText(), value, eventNameRejection(value)!, rejectedNames);
     }
   }
   if (resolved.dynamic) {
     // what the caller passes at the tracked place: that is where the name is, or is not, known
+    // Stryker disable next-line ConditionalExpression: equivalent, an empty path resolves to the argument itself
     const passed = propagation.propertyPath.length === 0 ? argument : resolveObjectPath(argument, propagation.propertyPath, checker) ?? argument;
-    recordDynamicOccurrence(call, callSiteExpression(call)!.getText(), resolved.values, dynamicOccurrences, {expression: passed, checker});
+    recordDynamicOccurrence(reportAt, callSiteExpression(reportAt)!.getText(), resolved.values, dynamicOccurrences, {expression: boundValue(passed, outerBindings, checker), checker});
   }
 }
