@@ -21,6 +21,7 @@ vi.mock("../../src/config/config", async (importOriginal) => {
 
 import { init, isInstalled } from "../../src/cli/init";
 import { INIT_EXCLUDE } from "../../src/config/config";
+import { MAX_SCRIPT_FILE_BYTES } from "../../src/cli/scriptAnalytics";
 
 let cwd: string;
 let cwdSpy: ReturnType<typeof vi.spyOn>;
@@ -29,6 +30,11 @@ let log: ReturnType<typeof vi.spyOn>;
 function writePackage(content: object, dir = cwd) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify(content));
+}
+
+function writeFile(rel: string, content: string) {
+  fs.mkdirSync(path.dirname(path.join(cwd, rel)), { recursive: true });
+  fs.writeFileSync(path.join(cwd, rel), content);
 }
 
 function readConfig() {
@@ -89,6 +95,50 @@ describe("init: analytics detection", () => {
     prompt.mockImplementation(answersFor(undefined));
     await init();
     expect(prompt).toHaveBeenCalledTimes(1);
+    expect("sinks" in readConfig()).toBe(false);
+  });
+
+  it("finds gtag.js loaded by a script tag, which package.json does not list, and offers the ga4 preset", async () => {
+    writePackage({ dependencies: { react: "19" } });
+    writeFile("app/components/Analytics.tsx", 'script.src = `https://www.googletagmanager.com/gtag/js?id=${id}`;');
+    prompt.mockImplementation(answersFor(["ga4"]));
+    await init();
+    expect(prompt.mock.calls[1][0][0].choices).toEqual([
+      { name: "ga4 (script tag in app/components/Analytics.tsx)", value: "ga4", checked: true },
+    ]);
+    expect(readConfig().sinks).toEqual([{ preset: "ga4" }]);
+    expect(log.mock.calls.flat().join("\n")).toContain("Found analytics loaded by a script tag: ga4 (app/components/Analytics.tsx)");
+    expect(log.mock.calls.flat().join("\n")).not.toContain("Found analytics in package.json");
+  });
+
+  it("takes the loader from an HTML page too, and offers ga4 once when package.json already has it", async () => {
+    writePackage({ dependencies: { "posthog-js": "1" } });
+    writeFile("public/index.html", '<script async src="https://www.googletagmanager.com/gtag/js?id=G-1"></script>');
+    writeFile("src/second.ts", 'const u = "https://www.googletagmanager.com/gtag/js";');
+    await init({ yes: true });
+    expect(readConfig().sinks).toEqual([{ preset: "posthog" }, { preset: "ga4" }]);
+    expect(log.mock.calls.flat().join("\n")).toContain("ga4 (public/index.html)");
+
+    fs.rmSync(path.join(cwd, "eventra.json"));
+    log.mockClear();
+    writePackage({ dependencies: { "react-ga4": "1" } });
+    await init({ yes: true });
+    expect(readConfig().sinks).toEqual([{ preset: "ga4" }]);
+    expect(log.mock.calls.flat().join("\n")).not.toContain("script tag");
+  });
+
+  it("does not count a loader in a test, an excluded folder or a file too big to be a page", async () => {
+    writePackage({ dependencies: { react: "19" } });
+    const loader = 'const u = "https://www.googletagmanager.com/gtag/js";';
+    writeFile("src/analytics.test.ts", loader);
+    writeFile("node_modules/lib/index.js", loader);
+    writeFile("dist/app.js", loader);
+    writeFile("src/bundle.js", loader + " ".repeat(MAX_SCRIPT_FILE_BYTES));
+    writeFile("src/other.ts", 'fetch("https://www.googletagmanager.com/");');
+    writeFile("src/unreadable.ts", loader);
+    fs.chmodSync(path.join(cwd, "src/unreadable.ts"), 0o000);
+    await init({ yes: true });
+    fs.chmodSync(path.join(cwd, "src/unreadable.ts"), 0o644);
     expect("sinks" in readConfig()).toBe(false);
   });
 

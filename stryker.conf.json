@@ -14,6 +14,7 @@
     "src/plugin/builtins/sinkPresets.ts",
     "src/cli/projectDependencies.ts",
     "src/cli/init.ts",
+    "src/cli/scriptAnalytics.ts",
     "scripts/preset-packages-lib.ts",
     "src/plugin/registry.ts",
     "src/plugin/loadPlugins.ts",

@@ -6,17 +6,28 @@ import path from "path";
 
 import {CONFIG_NAME, INIT_EXCLUDE, SOURCE_GLOB, saveConfig, saveLocalApiKey} from "../config/config";
 import {detectSinkPresets} from "../plugin/builtins/sinkPresets";
+import {detectScriptPresets} from "./scriptAnalytics";
 import {EventraConfig, SinkRuleConfig} from "../types";
 import {collectDependencyNames} from "./projectDependencies";
 
 /**
- * Looks for analytics libraries in package.json (and workspace members) and, if there are any,
- * asks which of them Eventra should read events from. Everything detected is pre-selected.
+ * Looks for analytics libraries in package.json (and workspace members), then for a loader added with a
+ * `<script>` tag (gtag.js) in the code, and, if there are any, asks which of them Eventra should read events
+ * from. Everything detected is pre-selected.
  */
 async function chooseSinks(yes: boolean, dependencyNames: ReadonlySet<string>): Promise<SinkRuleConfig[]> {
-  const detected = detectSinkPresets(dependencyNames);
+  const fromPackages = detectSinkPresets(dependencyNames).map((d) => ({preset: d.preset, source: d.packages.join(", ")}));
+  if (fromPackages.length > 0) {
+    console.log(chalk.gray(`Found analytics in package.json: ${fromPackages.map((d) => d.source).join("; ")}`));
+  }
+  const scripts = await detectScriptPresets(process.cwd(), INIT_EXCLUDE, new Set(fromPackages.map((d) => d.preset)));
+  if (scripts.length > 0) {
+    // Stryker disable next-line StringLiteral: equivalent while ga4 is the only preset found by a script tag
+    console.log(chalk.gray(`Found analytics loaded by a script tag: ${scripts.map((d) => `${d.preset} (${d.file})`).join("; ")}`));
+  }
+  const fromScripts = scripts.map((d) => ({preset: d.preset, source: `script tag in ${d.file}`}));
+  const detected = [...fromPackages, ...fromScripts];
   if (detected.length === 0) return [];
-  console.log(chalk.gray(`Found analytics in package.json: ${detected.map((d) => d.packages.join(", ")).join("; ")}`));
   if (yes) return detected.map((d) => ({preset: d.preset}));
   const {presets} = await inquirer.prompt<{ presets: string[] }>([
     {
@@ -24,7 +35,7 @@ async function chooseSinks(yes: boolean, dependencyNames: ReadonlySet<string>): 
       name: "presets",
       message: "Also read events from these analytics calls (sinks):",
       choices: detected.map((d) => ({
-        name: `${d.preset} (${d.packages.join(", ")})`,
+        name: `${d.preset} (${d.source})`,
         value: d.preset,
         checked: true,
       })),

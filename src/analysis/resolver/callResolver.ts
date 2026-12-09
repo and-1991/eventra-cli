@@ -117,6 +117,14 @@ function resolveMemberOfResult(receiver: ts.Expression, name: string, checker: t
   const call = callBehind(receiver, checker);
   const factory = call && hops <= MAX_RETURN_HOPS ? resolveFunctionFromCall(call.expression, checker, callCache, exportCache, hops + 1) : null;
   for (const returned of factory ? returnedExpressions(factory) : []) {
+    // `function useOuter() { return useAnalytics(); }`: the member of the object the inner call returns
+    const inner = ts.isCallExpression(unwrapExpression(returned))
+      ? resolveMemberOfResult(returned, name, checker, callCache, exportCache, hops + 1)
+      : null;
+    if (inner) {
+      return inner;
+    }
+    // Stryker disable next-line ArrayDeclaration: equivalent, a fallback entry is never a property assignment
     for (const property of objectLiteralOf(returned, checker)?.properties ?? []) {
       const isMember = ts.isPropertyAssignment(property) || ts.isShorthandPropertyAssignment(property) || ts.isMethodDeclaration(property);
       if (isMember && ts.isIdentifier(property.name) && property.name.text === name) {
@@ -229,11 +237,17 @@ export function resolveFunctionFromCall(expression: ts.Expression, checker: ts.T
   if (ts.isCallExpression(callee)) {
     return resolveReturnedFunction(callee, checker, callCache, exportCache, hops);
   }
+  // `useTrack().track(...)` / `const api = useTrack(); api.track(...)`: the member of the object the call returns, read
+  // from the code. Before the symbol: when the hook declares its result type (`useAnalytics(): Analytics`), the symbol
+  // is the interface member, which has no body, and the type alone does not lead to the function.
+  const access = ts.isPropertyAccessExpression(expression) ? expression : null;
+  const member = access && resolveMemberOfResult(access.expression, access.name.text, checker, callCache, exportCache, hops);
+  if (member) {
+    return member;
+  }
   let symbol = getExpressionSymbol(expression, checker);
   if (!symbol) {
-    // `useTrack().track(...)` when the type of the result is lost: read the member from the code
-    const access = ts.isPropertyAccessExpression(expression) ? expression : null;
-    return access ? resolveMemberOfResult(access.expression, access.name.text, checker, callCache, exportCache, hops) : null;
+    return null;
   }
   // export unwrap
   symbol = resolveExportedSymbol(symbol, checker, exportCache) ?? symbol;
