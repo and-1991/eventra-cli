@@ -12,7 +12,7 @@ import {collectDependencyNames} from "./projectDependencies";
 
 /**
  * Looks for analytics libraries in package.json (and workspace members), then for a loader added with a
- * `<script>` tag (gtag.js) in the code, and, if there are any, asks which of them Eventra should read events
+ * `<script>` tag (gtag.js, the Segment, Amplitude and PostHog snippets) in the code, and, if there are any, asks which of them Eventra should read events
  * from. Everything detected is pre-selected.
  */
 async function chooseSinks(yes: boolean, dependencyNames: ReadonlySet<string>): Promise<SinkRuleConfig[]> {
@@ -22,7 +22,6 @@ async function chooseSinks(yes: boolean, dependencyNames: ReadonlySet<string>): 
   }
   const scripts = await detectScriptPresets(process.cwd(), INIT_EXCLUDE, new Set(fromPackages.map((d) => d.preset)));
   if (scripts.length > 0) {
-    // Stryker disable next-line StringLiteral: equivalent while ga4 is the only preset found by a script tag
     console.log(chalk.gray(`Found analytics loaded by a script tag: ${scripts.map((d) => `${d.preset} (${d.file})`).join("; ")}`));
   }
   const fromScripts = scripts.map((d) => ({preset: d.preset, source: `script tag in ${d.file}`}));

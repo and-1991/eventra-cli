@@ -23,8 +23,13 @@ export interface SinkRuleConfig {
   callee?: string;
   /** Zero-based index of the event-name argument. Default 0. */
   nameArg?: number;
-  /** When that argument is an object literal, read the name from this property (e.g. "event"). */
+  /** When that argument is an object literal, read the name from this property (e.g. "event"), or a dotted path into nested objects ("track.event"). */
   nameProperty?: string;
+  /**
+   * Instead of a call: a JSX attribute whose value is an event name, as `event="..."` is
+   * (e.g. "data-track" for OpenPanel's `<button data-track="x">`).
+   */
+  attribute?: string;
   /** Require the receiver to come from one of these npm packages. */
   modules?: string[];
   /** Only match when the argument at `arg` is the string literal `equals` (e.g. `gtag("event", name)`). */

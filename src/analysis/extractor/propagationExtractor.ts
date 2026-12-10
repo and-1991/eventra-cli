@@ -13,12 +13,18 @@ import {getValueSymbol} from "../symbols/symbolUtils";
 import {unwrapExpression} from "../shared/utils";
 import {eventNameRejection, normalizeEventName} from "../shared/eventValidation";
 import {DynamicOccurrence, RejectedName, recordDynamicOccurrence, recordRejectedName} from "../shared/dynamicOccurrence";
-import {objectLiteralOf, objectPropertyValue} from "../shared/objectLiteral";
+import {arrayElementOf, objectLiteralOf, objectPropertyValue} from "../shared/objectLiteral";
 import {CallForm, callSiteArgumentFor, callSiteExpression, callThrough, WrapperCallSite} from "../shared/callSite";
 
 function resolveObjectPath(expression: ts.Expression, path: readonly string[], checker: ts.TypeChecker): ts.Expression | null {
   let current: ts.Expression = expression;
   for (const segment of path) {
+    // `function track([event])` / `rest[0]`: a place in an array the caller passes
+    const element = /^\d+$/.test(segment) ? arrayElementOf(current, Number(segment), checker) : null;
+    if (element) {
+      current = element;
+      continue;
+    }
     const literal = objectLiteralOf(current, checker);
     if (!literal) {
       return null;
@@ -30,6 +36,49 @@ function resolveObjectPath(expression: ts.Expression, path: readonly string[], c
     current = matched;
   }
   return current;
+}
+
+/**
+ * Whether `path` cannot be read off `expression` because part of it is not visible (a variable with no known value, a
+ * spread of one), as opposed to a literal that does not have it: a call that leaves out an optional member is fine.
+ */
+function pathUnknown(expression: ts.Expression, path: readonly string[], checker: ts.TypeChecker): boolean {
+  let current: ts.Expression = expression;
+  for (const segment of path) {
+    const index = /^\d+$/.test(segment) ? Number(segment) : null;
+    const element = index === null ? null : arrayElementOf(current, index, checker);
+    if (element) {
+      current = element;
+      continue;
+    }
+    const value = unwrapExpression(current);
+    if (ts.isArrayLiteralExpression(value)) {
+      // a spread or a hole up to the place hides it; a short literal, or a key an array does not have, is just missing
+      return index !== null && value.elements.slice(0, index + 1).some((item) => ts.isSpreadElement(item) || ts.isOmittedExpression(item));
+    }
+    // a string, a number, `null`: a plain value has no members to look into
+    if (ts.isLiteralExpression(value) || value.kind === ts.SyntaxKind.NullKeyword || value.kind === ts.SyntaxKind.TrueKeyword || value.kind === ts.SyntaxKind.FalseKeyword) {
+      return false;
+    }
+    const literal = objectLiteralOf(current, checker);
+    if (!literal) {
+      return true;
+    }
+    const matched = objectPropertyValue(literal, segment, checker);
+    if (!matched) {
+      return literal.properties.some(ts.isSpreadAssignment);
+    }
+    current = matched;
+  }
+  return false;
+}
+
+/** A name the call passes inside something this scan cannot see into: listed as a dynamic name at the call. */
+function reportUnreadable(call: WrapperCallSite, reportAt: WrapperCallSite, argument: ts.Expression, path: readonly string[], checker: ts.TypeChecker, outerBindings: ReadonlyMap<ts.Symbol, ts.Expression> | undefined, dynamicOccurrences: DynamicOccurrence[]): void {
+  // a component is often given a spread of props it does not track; only a plain call is told about
+  if (ts.isCallExpression(call) && pathUnknown(argument, path, checker)) {
+    recordDynamicOccurrence(reportAt, callSiteExpression(reportAt)!.getText(), [], dynamicOccurrences, {expression: boundValue(argument, outerBindings, checker), checker});
+  }
 }
 
 export function extractPropagationEvents(call: WrapperCallSite, checker: ts.TypeChecker, wrapperRegistry: WrapperRegistry, resolvedCallCache: ResolvedCallCache, returnPropagationCache: ReturnPropagationCache, evaluationCache: EvaluationCache, exportCache: ResolvedExportCache, events: Set<string>, visited: Set<ts.Signature>, dynamicOccurrences: DynamicOccurrence[], rejectedNames: RejectedName[]): void {
@@ -122,6 +171,7 @@ export function extractPropagation(propagation: WrapperPropagation, call: Wrappe
     // so the value is whatever the call site passes at the path the alias reads
     const leaf = propagation.propertyPath.length === 0 ? argument : resolveObjectPath(argument, propagation.propertyPath, checker);
     if (!leaf) {
+      reportUnreadable(call, reportAt, argument, propagation.propertyPath, checker, outerBindings, dynamicOccurrences);
       return;
     }
     directTarget = leaf;
@@ -155,6 +205,7 @@ export function extractPropagation(propagation: WrapperPropagation, call: Wrappe
     }
     const resolvedPath = wholeArgument ? argument : resolveObjectPath(argument, propagation.propertyPath, checker);
     if (!resolvedPath) {
+      reportUnreadable(call, reportAt, argument, propagation.propertyPath, checker, outerBindings, dynamicOccurrences);
       return;
     }
     if (ts.isIdentifier(propagation.targetNode)) {

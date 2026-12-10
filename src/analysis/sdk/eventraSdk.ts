@@ -75,16 +75,16 @@ export const EVENTRA_SDK_SHIM = `declare module "@eventra_dev/eventra-sdk" {
     apiKey: string;
     endpoint?: string;
   }
-  export interface EventraScope {
-    track(name: string, options?: TrackOptions): void;
+  export interface EventraScope<E extends string = string> {
+    track(name: E, options?: TrackOptions): void;
   }
-  export class Eventra {
+  export class Eventra<E extends string = string> {
     constructor(options: TrackerOptions);
-    track(name: string, options?: TrackOptions): void;
+    track(name: E, options?: TrackOptions): void;
     identify(userId: string | number): void;
     reset(): void;
-    withUser(userId: string | number | null | undefined): EventraScope;
-    withRequest(request: unknown, userId?: string | number | null): EventraScope;
+    withUser(userId: string | number | null | undefined): EventraScope<E>;
+    withRequest(request: unknown, userId?: string | number | null): EventraScope<E>;
   }
 }
 `;

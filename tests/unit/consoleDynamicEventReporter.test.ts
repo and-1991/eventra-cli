@@ -228,7 +228,19 @@ describe("calls inside a wrapper and names that are not known", () => {
       [HEADER],
       [
         line(
-          "~ src/a.ts:7 sdk.track(...) [pattern: a parameter taken apart by an array pattern or a rest inside a tuple, which this scan does not follow: the calls of this function are not read]",
+          "~ src/a.ts:7 sdk.track(...) [pattern: a name taken out of a rest inside an array pattern, which this scan does not follow: the calls of this function are not read]",
+        ),
+      ],
+    ]);
+  });
+
+  it("says in English that a tracker handed on too many times is not followed further", async () => {
+    await report(occurrence({ line: 8, kind: "unresolved", cause: "depth" }));
+    expect(printed()).toEqual([
+      [HEADER],
+      [
+        line(
+          "~ src/a.ts:8 sdk.track(...) [depth: a tracking function handed on through more functions than this scan follows (5): the calls past that are not read]",
         ),
       ],
     ]);

@@ -171,6 +171,34 @@ describe("a tracking function passed to another function", () => {
     expect(await run(6)).toEqual([]);
   });
 
+  it("says so at the call that hands the tracker over when the chain is longer than it follows, once per call", async () => {
+    const chain = Array.from({ length: 6 }, (_, i) => `function f${i}(c: Fn) { ${i === 5 ? `c("depth:6")` : `f${i + 1}(c)`}; }`).join("\n");
+    const found = await scan({
+      "hook.ts": HOOK,
+      "use.ts": `import { useCapture } from "./hook";\n${FN}${chain}\nconst capture = useCapture();\nf0(capture);\nf0(capture);`,
+    });
+    expect(found.events).toEqual([]);
+    expect(found.dynamic.filter((d) => d.endsWith(":depth"))).toEqual(["use.ts:10:depth", "use.ts:11:depth"]);
+  });
+
+  it("follows a function called through a variable typed `any` or a cast", async () => {
+    expect(
+      await eventsOf({
+        "hook.ts": HOOK,
+        "use.ts": `import { useCapture } from "./hook";
+          ${FN}
+          function helper(c: Fn) { c("any:variable"); }
+          function other(c: Fn) { c("any:cast"); }
+          function third(c: Fn) { c("any:member"); }
+          const api = { third };
+          const capture = useCapture();
+          const f: any = helper; f(capture);
+          (other as any)(capture);
+          const g: any = api.third; g(capture);`,
+      }),
+    ).toEqual(["any:cast", "any:member", "any:variable"]);
+  });
+
   it("does not take a tracker from an array pattern, a rest element or a nested pattern, nor stop at a function without a body", async () => {
     expect(
       await eventsOf({

@@ -107,8 +107,14 @@ describe("getPropertyName", () => {
     expect(getPropertyName(node)).toBeNull();
   });
 
-  it("returns null for a numeric element access", () => {
+  it("reads a numeric element access as the property named by its digits", () => {
     const sourceFile = parse(`payload[0];`);
+    const node = findNode(sourceFile, ts.isElementAccessExpression);
+    expect(getPropertyName(node)).toBe("0");
+  });
+
+  it("returns null for an element access that is neither a string nor a number", () => {
+    const sourceFile = parse(`payload[key];`);
     const node = findNode(sourceFile, ts.isElementAccessExpression);
     expect(getPropertyName(node)).toBeNull();
   });

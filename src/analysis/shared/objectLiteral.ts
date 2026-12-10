@@ -1,7 +1,7 @@
 import ts from "typescript";
 
 import {getValueSymbol} from "../symbols/symbolUtils";
-import {unwrapExpression} from "./utils";
+import {getPropertyName, unwrapExpression} from "./utils";
 
 const MAX_SPREAD_HOPS = 4;
 
@@ -15,7 +15,17 @@ export function objectLiteralOf(expression: ts.Expression, checker: ts.TypeCheck
   if (ts.isObjectLiteralExpression(current)) {
     return current;
   }
-  if (!ts.isIdentifier(current) || hops >= MAX_SPREAD_HOPS) {
+  if (hops >= MAX_SPREAD_HOPS) {
+    return null;
+  }
+  // `LogEvents.InboxConnected` / `LogEvents["InboxConnected"]`: a member of a constant object
+  if (ts.isPropertyAccessExpression(current) || ts.isElementAccessExpression(current)) {
+    const key = getPropertyName(current);
+    const holder = key === null ? null : objectLiteralOf(current.expression, checker, hops + 1);
+    const value = holder && objectPropertyValue(holder, key!, checker);
+    return value ? objectLiteralOf(value, checker, hops + 1) : null;
+  }
+  if (!ts.isIdentifier(current)) {
     return null;
   }
   // an identifier the checker knows always has a symbol with declarations; the `?? []` is only the type's other case
@@ -23,6 +33,29 @@ export function objectLiteralOf(expression: ts.Expression, checker: ts.TypeCheck
   for (const declaration of getValueSymbol(current, checker)?.getDeclarations() ?? []) {
     if (ts.isVariableDeclaration(declaration) && declaration.initializer && (ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) !== 0) {
       return objectLiteralOf(declaration.initializer, checker, hops + 1);
+    }
+  }
+  return null;
+}
+
+/**
+ * The element at `index` of an array the analysis can see: an array literal, or a `const` set to one. A spread or a
+ * hole before it moves or hides the element, so the answer is then unknown (null).
+ */
+export function arrayElementOf(expression: ts.Expression, index: number, checker: ts.TypeChecker, hops = 0): ts.Expression | null {
+  const current = unwrapExpression(expression);
+  if (ts.isArrayLiteralExpression(current)) {
+    const upTo = current.elements.slice(0, index + 1);
+    const element = current.elements[index];
+    return element && !upTo.some((item) => ts.isSpreadElement(item) || ts.isOmittedExpression(item)) ? element : null;
+  }
+  if (!ts.isIdentifier(current) || hops >= MAX_SPREAD_HOPS) {
+    return null;
+  }
+  /* v8 ignore next */
+  for (const declaration of getValueSymbol(current, checker)?.getDeclarations() ?? []) {
+    if (ts.isVariableDeclaration(declaration) && declaration.initializer && (ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) !== 0) {
+      return arrayElementOf(declaration.initializer, index, checker, hops + 1);
     }
   }
   return null;

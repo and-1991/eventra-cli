@@ -5,7 +5,7 @@ import { unwrapExpression } from "../../analysis/shared/utils";
 import type { SinkRuleConfig } from "../../types";
 import type { PluginRegistry } from "../registry";
 import type { SinkDetector } from "../types";
-import { SINK_PRESETS, type ResolvedSinkRule } from "./sinkPresets";
+import { SINK_PRESET_ATTRIBUTES, SINK_PRESETS, type ResolvedSinkRule } from "./sinkPresets";
 
 export type { ResolvedSinkRule } from "./sinkPresets";
 
@@ -27,10 +27,12 @@ export function resolveSinkRules(
       resolved.push(...preset);
       continue;
     }
+    // an attribute rule is read by `resolveAttributeRules`
+    if (rule.attribute !== undefined) continue;
     // eventra.json is hand-edited JSON: every field can hold any type, and a wrong one must be skipped, not crash.
     const callee = typeof rule.callee === "string" ? rule.callee.trim() : undefined;
     if (!callee || !/^[A-Za-z_$][\w$]*(\.[A-Za-z_$][\w$]*)*$/.test(callee)) {
-      warn(`Eventra: sinks rule needs a "preset" or a dotted "callee" like "analytics.track" - skipped.`);
+      warn(`Eventra: sinks rule needs a "preset", a dotted "callee" like "analytics.track" or an "attribute" like "data-track" - skipped.`);
       continue;
     }
     const nameArg = rule.nameArg ?? 0;
@@ -38,7 +40,7 @@ export function resolveSinkRules(
       warn(`Eventra: sinks rule "${callee}" has an invalid "nameArg" - skipped.`);
       continue;
     }
-    if (rule.nameProperty !== undefined && typeof rule.nameProperty !== "string") {
+    if (rule.nameProperty !== undefined && (typeof rule.nameProperty !== "string" || (rule.nameProperty !== "" && !/^[^.\s]+(\.[^.\s]+)*$/.test(rule.nameProperty)))) {
       warn(`Eventra: sinks rule "${callee}" has an invalid "nameProperty" - skipped.`);
       continue;
     }
@@ -73,6 +75,31 @@ export function resolveSinkRules(
     });
   }
   return resolved;
+}
+
+// an HTML or JSX attribute name: `data-track`, `analytics:event`
+const ATTRIBUTE_NAME = /^[A-Za-z_][\w:.-]*$/;
+
+/**
+ * The JSX attributes whose value is an event name: `{ "attribute": "data-track" }` rules and the attributes of the
+ * presets used (OpenPanel's `data-track`). `warn` receives a message per dropped rule.
+ */
+export function resolveAttributeRules(rules: readonly SinkRuleConfig[], warn: (message: string) => void): string[] {
+  const names = new Set<string>();
+  for (const rule of rules) {
+    if (typeof rule.preset === "string" && Object.hasOwn(SINK_PRESET_ATTRIBUTES, rule.preset)) {
+      for (const name of SINK_PRESET_ATTRIBUTES[rule.preset]) names.add(name);
+      continue;
+    }
+    if (rule.preset !== undefined || rule.attribute === undefined) continue;
+    const name = typeof rule.attribute === "string" ? rule.attribute.trim() : "";
+    if (!ATTRIBUTE_NAME.test(name)) {
+      warn(`Eventra: sinks rule has an invalid "attribute" (a JSX attribute name such as "data-track") - skipped.`);
+      continue;
+    }
+    names.add(name);
+  }
+  return [...names];
 }
 
 /** The name a member is read by: `.track`, `["track"]`. */
@@ -298,6 +325,14 @@ function symbolFromModules(
   return declarations.some((decl) => declarationFromModules(decl, checker, modules, hops));
 }
 
+/** `send` in `const { track: send } = x`: the member name it was taken from, or null for any other declaration. */
+function destructuredFrom(id: ts.Identifier, checker: ts.TypeChecker): string | null {
+  const declaration = checker.getSymbolAtLocation(id)?.valueDeclaration;
+  if (!declaration || !ts.isBindingElement(declaration) || !declaration.propertyName || !ts.isObjectBindingPattern(declaration.parent)) return null;
+  const key = declaration.propertyName;
+  return ts.isIdentifier(key) || ts.isStringLiteral(key) ? key.text : null;
+}
+
 /** `rule.when`: the guard argument must be the exact string literal (`gtag("event", ...)` but not `gtag("config", ...)`). */
 function whenSatisfied(call: ts.CallExpression, rule: ResolvedSinkRule): boolean {
   if (!rule.when) return true;
@@ -306,17 +341,26 @@ function whenSatisfied(call: ts.CallExpression, rule: ResolvedSinkRule): boolean
   return literal !== undefined && ts.isStringLiteralLike(literal) && literal.text === rule.when.equals;
 }
 
+/** Whether an object literal written in place has the property at `path` (`["track", "event"]` for `{ track: { event } }`). */
+function hasPath(literal: ts.ObjectLiteralExpression, path: readonly string[]): boolean {
+  // `SpreadAssignment` has no name, hence the kind check
+  const property = literal.properties.find((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && p.name.getText() === path[0]);
+  if (!property) return false;
+  if (path.length === 1) return true;
+  // `{ track }` / `{ track: options }`: what it holds is read later, through the variable or the caller's argument
+  const inner = ts.isPropertyAssignment(property) ? unwrapExpression(property.initializer) : undefined;
+  return inner === undefined || !ts.isObjectLiteralExpression(inner) || hasPath(inner, path.slice(1));
+}
+
 function trackedArgumentFor(call: ts.CallExpression, rule: ResolvedSinkRule): TrackedArgument | null {
   const arg = call.arguments[rule.nameArg];
   if (!arg) return null;
   const literal = unwrapExpression(arg);
+  const path = rule.nameProperty?.split(".") ?? [];
   if (ts.isObjectLiteralExpression(literal)) {
-    // Only `{ event: name }` is a usable shape; the scanner reads this property off the literal.
-    // (`SpreadAssignment` has no name, hence the kind check.)
-    const found = literal.properties.some(
-      (p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && p.name.getText() === rule.nameProperty,
-    );
-    return found ? { index: rule.nameArg, propertyPath: [rule.nameProperty!] } : null;
+    // Only `{ event: name }` (or `{ track: { event: name } }` for a dotted path) is a usable shape; the scanner
+    // reads the name off the literal.
+    return path.length > 0 && hasPath(literal, path) ? { index: rule.nameArg, propertyPath: path } : null;
   }
   // Stryker disable next-line ArrayDeclaration: propertyPath is only read for object-literal arguments
   return { index: rule.nameArg, propertyPath: [] };
@@ -329,6 +373,8 @@ export function createConfiguredSinkDetector(rules: readonly ResolvedSinkRule[])
       const callee = unwrapExpression(call.expression);
       // `gtag(...)` / `x.capture(...)`: the name actually being called.
       const last = ts.isIdentifier(callee) ? callee.text : ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee) ? memberName(callee) : null;
+      // `const { track: send } = useOpenPanel(); send("x")`: the member it was taken from, for a rule that vets modules
+      const renamedFrom = ts.isIdentifier(callee) ? destructuredFrom(callee, checker) : null;
       const path = calleePath(callee);
 
       for (const rule of rules) {
@@ -336,7 +382,7 @@ export function createConfiguredSinkDetector(rules: readonly ResolvedSinkRule[])
         // matches whatever receiver it hangs off, including a call (`usePostHog().capture`).
         const matched = rule.callee.includes(".")
           ? path !== null && (path === rule.callee || path.endsWith(`.${rule.callee}`))
-          : last === rule.callee;
+          : last === rule.callee || (rule.modules !== undefined && renamedFrom === rule.callee);
         if (!matched || !whenSatisfied(call, rule)) continue;
         // A bare name is too generic to match alone: a receiver-vetted rule checks where the receiver
         // (`x` in `x.capture(...)`) or, for a bare call, the called name itself comes from.
@@ -361,6 +407,7 @@ export function registerConfiguredSinks(
   warn: (message: string) => void = (m) => console.warn(m),
 ): void {
   if (!rules?.length) return;
+  for (const name of resolveAttributeRules(rules, warn)) registry.registerEventAttribute(name);
   const resolved = resolveSinkRules(rules, warn);
   if (resolved.length === 0) return;
   registry.registerSinkDetector(createConfiguredSinkDetector(resolved));

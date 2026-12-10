@@ -1,6 +1,7 @@
 import ts from "typescript";
 
 import {unwrapExpression} from "../shared/utils";
+import {objectLiteralOf, objectPropertyValue} from "../shared/objectLiteral";
 import {FileSemanticIndex, TrackCall} from "../shared/types";
 import {TrackSink, WrapperSemanticInfo} from "../shared/propagation";
 import {detectTrackSink} from "./sinkDetector";
@@ -58,25 +59,19 @@ export function scanSource(
             // track({
             //   event: name
             // })
-            const argumentLiteral = unwrapExpression(argument);
-            if (tracked.propertyPath.length > 0 && ts.isObjectLiteralExpression(argumentLiteral)) {
-              const property = argumentLiteral.properties.find(prop => {
-                  return (
-                    (ts.isPropertyAssignment(prop) || ts.isShorthandPropertyAssignment(prop)) &&
-                    prop.name.getText() === tracked.propertyPath[0]
-                  );
-                },
-              );
-              if (property && ts.isPropertyAssignment(property)) {
-                return property.initializer;
-              }
-              // track({ event })
-              if (property && ts.isShorthandPropertyAssignment(property)) {
-                return property.name;
-              }
+            // track({ event: name }), and down a dotted path: metadata({ track: { event: name } })
+            // the first level must be written in place (the rule matched on it); deeper ones may be a `const` object
+            let current: ts.Expression = argument;
+            for (const [depth, segment] of tracked.propertyPath.entries()) {
+              const literal = depth === 0 ? unwrapExpression(current) : objectLiteralOf(current, checker);
+              if (!literal || !ts.isObjectLiteralExpression(literal)) break;
+              const value = objectPropertyValue(literal, segment, checker);
+              if (!value) break;
+              // track({ event }): the name stands for the variable
+              current = value;
             }
             // track(name)
-            return argument;
+            return current;
           },
         ).filter((value): value is ts.Expression => {
             return Boolean(value);
@@ -92,7 +87,7 @@ export function scanSource(
     }
     // JSX `event="..."`/`event={expr}` attribute detection (React/JSX files
     // only - a plain .ts/.js file never contains a JsxAttribute node).
-    const jsxEventAttribute = detectJsxEventAttribute(node);
+    const jsxEventAttribute = detectJsxEventAttribute(node, plugins.getEventAttributes());
     if (jsxEventAttribute) {
       trackCalls.push(jsxEventAttribute);
     }

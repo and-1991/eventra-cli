@@ -96,6 +96,7 @@ describe("preset tables", () => {
       posthog: [],
       segment: ["@segment/snippet"],
       amplitude: [],
+      openpanel: ["@openpanel/express", "@openpanel/nuxt"],
       ga4: ["@next/third-parties", "nuxt-gtag", "@types/gtag.js"],
     });
   });
@@ -116,6 +117,7 @@ describe("preset tables", () => {
         "track: @amplitude/analytics-browser, @amplitude/analytics-node, @amplitude/analytics-react-native, @amplitude/marketing-analytics-browser, @amplitude/unified, amplitude-js",
         "logEvent: @amplitude/analytics-browser, @amplitude/analytics-node, @amplitude/analytics-react-native, @amplitude/marketing-analytics-browser, @amplitude/unified, amplitude-js",
       ],
+      openpanel: ["track: @openpanel/nextjs, @openpanel/web, @openpanel/sdk, @openpanel/react-native, @openpanel/astro"],
       ga4: ["event: vue-gtag, vue-gtag-next", "event: react-ga4"],
     });
   });
@@ -128,6 +130,7 @@ describe("preset tables", () => {
       posthog: ["posthog.capture"],
       segment: ["analytics.track"],
       amplitude: ["amplitude.track", "amplitude.logEvent", "amplitude.getInstance().logEvent"],
+      openpanel: ["op"],
       ga4: ["gtag", "sendGAEvent", "useTrackEvent", "$gtag.event"],
     });
   });

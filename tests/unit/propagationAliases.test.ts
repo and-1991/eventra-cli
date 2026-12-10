@@ -150,8 +150,11 @@ describe("analyzeWrapperPropagation: names that are a parameter in another form"
     expect(analyze("function wrapper({ a }, { event }) { output(event); }")).toEqual([{ index: 1, path: ["event"], alias: false }]);
     expect(analyze("function wrapper({ meta: { id }, event }) { output(event); }")).toEqual([{ index: 0, path: ["event"], alias: false }]);
     expect(analyze("function wrapper({ meta: { id } }) { output(id); }")).toEqual([{ index: 0, path: ["meta", "id"], alias: false }]);
-    expect(analyze("function wrapper([event]) { output(event); }")).toBeUndefined();
-    expect(analyze("function wrapper(a, [event]) { output(event); }")).toBeUndefined();
+    expect(analyze("function wrapper([event]) { output(event); }")).toEqual([{ index: 0, path: ["0"], alias: false }]);
+    expect(analyze("function wrapper(a, [, event]) { output(event); }")).toEqual([{ index: 1, path: ["1"], alias: false }]);
+    expect(analyze("function wrapper({ list: [{ event }] }) { output(event); }")).toEqual([{ index: 0, path: ["list", "0", "event"], alias: false }]);
+    expect(analyze("function wrapper([first, ...more]) { output(more); }")).toBeUndefined();
+    expect(analyze("function wrapper(a, ...rest) { output(rest[1]); }")).toEqual([{ index: 2, path: [], alias: true }]);
   });
 });
 

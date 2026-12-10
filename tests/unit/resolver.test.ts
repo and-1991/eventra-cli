@@ -509,11 +509,10 @@ describe("resolveNodeValue - property access", () => {
       const context: EvaluationContext = {
         parameterBindings: new Map([[paramSymbol, literal]]),
       };
-      // The shorthand match returns the bare identifier `a` (not the object
-      // it refers to - see the direct object-literal shorthand test for why),
-      // so the outer ".b" lookup can't walk into it and resolves to no value.
+      // The shorthand match returns the bare identifier `a`; it names a `const` object, so the outer ".b"
+      // lookup reads it there.
       const result = resolve(project, propertyAccess, freshCaches(), context);
-      expect(result).toEqual({ values: [], dynamic: true });
+      expect(result).toEqual({ values: ["deep_nested_value"], dynamic: false });
     } finally {
       project.cleanup();
     }

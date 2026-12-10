@@ -20,6 +20,11 @@ export interface ExternalCliPlugin {
   transform(input: {
     readonly path: string;
     readonly source: string;
+    /**
+     * Template attributes whose value is an event name: always `event`, plus `data-track` with the openpanel preset
+     * and any `{ "attribute" }` sinks rule. A plugin that predates this field reads `event` only.
+     */
+    readonly eventAttributes: readonly string[];
   }): Promise<{
     readonly modules: readonly { readonly path: string; readonly content: string }[];
     /** Things to tell the user about the file that are not errors. Optional: a plugin without any need not return it. */
@@ -125,7 +130,7 @@ export function registerExternalCliPlugin(
     process: async ({ fileName, content }) => {
       let result: { modules: unknown; notes?: unknown; partial?: unknown; dependsOn?: unknown };
       try {
-        result = await plugin.transform({ path: fileName, source: content });
+        result = await plugin.transform({ path: fileName, source: content, eventAttributes: [...registry.getEventAttributes()] });
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         throw new Error(`Plugin "${plugin.id}" failed to transform ${fileName}: ${message}`);

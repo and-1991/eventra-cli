@@ -7,7 +7,7 @@ import {ResolvedCallCache} from "../cache/resolvedCallCache";
 import {ResolvedExportCache} from "../cache/resolvedExportCache";
 import {EvaluationCache} from "../cache/evaluationCache";
 import {ReturnPropagationCache} from "../cache/returnPropagationCache";
-import {DynamicOccurrence, RejectedName} from "../shared/dynamicOccurrence";
+import {DynamicOccurrence, RejectedName, recordDynamicOccurrence} from "../shared/dynamicOccurrence";
 import {objectLiteralOf, objectPropertyValue} from "../shared/objectLiteral";
 import {WrapperSemanticInfo} from "../shared/propagation";
 import {argumentIndexOf, callSiteArgument, callSiteExpression, WrapperCallSite} from "../shared/callSite";
@@ -112,6 +112,20 @@ function holdsFunction(value: ts.Expression, bindings: Bindings, context: Passed
   });
 }
 
+/** Whether a value is a tracking function the analysis knows (a wrapper), or an object it can see holding one. */
+function holdsTracker(value: ts.Expression, bindings: Bindings, context: PassedFunctionContext): boolean {
+  const isTracker = (candidate: ts.Expression): boolean => {
+    const fn = functionOf(candidate, context);
+    return fn !== null && context.registry.get(fn) !== undefined;
+  };
+  if (isTracker(value)) return true;
+  const literal = objectLiteralOf(value, context.checker);
+  return (literal?.properties ?? []).some((property) => {
+    const member = ts.isPropertyAssignment(property) ? property.initializer : ts.isShorthandPropertyAssignment(property) ? property.name : null;
+    return member !== null && isTracker(substitute(member, bindings, context.checker));
+  });
+}
+
 /** Whether an argument carries a value bound from further out: the name itself, or a member of an object written in place. */
 function carriesBound(argument: ts.Expression, bindings: Bindings, checker: ts.TypeChecker): boolean {
   const value = unwrapExpression(argument);
@@ -165,10 +179,22 @@ function extractWrapperCall(call: ts.CallExpression, wrapper: WrapperSemanticInf
 }
 
 function follow(site: WrapperCallSite, fn: ts.FunctionLikeDeclaration, outer: Bindings, depth: number, path: Set<ts.FunctionLikeDeclaration>, origin: WrapperCallSite, context: PassedFunctionContext): void {
-  if (depth > MAX_PASSED_DEPTH || !fn.body || path.has(fn)) return;
+  if (!fn.body || path.has(fn)) return;
   const bindings = bindParameters(fn, site, outer, context.checker);
   // Stryker disable next-line all: the pre-filter, see holdsFunction
   if (![...bindings].filter(([symbol]) => !outer.has(symbol)).some(([, value]) => holdsFunction(substitute(value, bindings, context.checker), bindings, context))) return;
+  if (depth > MAX_PASSED_DEPTH) {
+    // not followed further: said at the call in this file that hands the tracker over, once per such call. Only for
+    // a tracking function: callbacks and other functions are handed on through long chains all the time
+    if (![...bindings].filter(([symbol]) => !outer.has(symbol)).some(([, value]) => holdsTracker(substitute(value, bindings, context.checker), bindings, context))) return;
+    const callee = callSiteExpression(origin)!;
+    const at = origin.getSourceFile();
+    const line = ts.getLineAndCharacterOfPosition(at, origin.getStart(at)).line + 1;
+    if (!context.dynamicOccurrences.some((o) => o.cause === "depth" && o.fileName === at.fileName && o.line === line)) {
+      recordDynamicOccurrence(origin, callee.getText(), [], context.dynamicOccurrences, {kind: "unresolved", cause: "depth"});
+    }
+    return;
+  }
   path.add(fn);
   try {
     for (const call of callsWithin(fn as FunctionWithBody)) {

@@ -179,11 +179,21 @@ function resolvePropertyAccess(node: ts.PropertyAccessExpression | ts.PropertyAc
   const targetExpression = ts.isElementAccessExpression(node) ? node.expression : node.expression;
   {
     const bound = resolveBoundObjectNode(targetExpression, checker, context);
-    if (bound && ts.isObjectLiteralExpression(bound)) {
-      const initializer = objectPropertyValue(bound, propertyName, checker);
+    // the caller passes the object written out, or a constant one (`trackEvent(LogEvents.Checkout)`)
+    const object = bound && (ts.isObjectLiteralExpression(bound) ? bound : resolveConstantObjectNode(bound, checker, exportCache));
+    if (object) {
+      const initializer = objectPropertyValue(object, propertyName, checker);
       if (initializer) {
         return resolveNodeValue(initializer, checker, context, visited, evaluationCache, resolvedCallCache, returnPropagationCache, exportCache);
       }
+    }
+  }
+  // Events.A / Outer.Inner.A / E.A with `import * as E`: a member of a namespace or module is a name of its own,
+  // read like any constant
+  {
+    const member = namespaceMember(node, targetExpression, checker, exportCache);
+    if (member) {
+      return resolveIdentifierSymbol(member, checker, context, visited, evaluationCache, resolvedCallCache, returnPropagationCache, exportCache);
     }
   }
   // EVENTS.checkout.name
@@ -375,6 +385,37 @@ function collectReassignments(symbol: ts.Symbol, checker: ts.TypeChecker): Reass
   return { values, hasUnresolvedReassignment };
 }
 
+/** The symbol a name of a namespace stands for, behind an import alias and an export. */
+function holderSymbol(expression: ts.Expression, checker: ts.TypeChecker): ts.Symbol | undefined {
+  const holder = unwrapExpression(expression);
+  const at = ts.isPropertyAccessExpression(holder) ? holder.name : ts.isIdentifier(holder) ? holder : undefined;
+  let symbol = at && checker.getSymbolAtLocation(at);
+  if (symbol && symbol.flags & ts.SymbolFlags.Alias) {
+    symbol = checker.getAliasedSymbol(symbol);
+  }
+  return symbol;
+}
+
+/**
+ * `Events.A` where `Events` is a namespace (`namespace Events {}`) or a module (`import * as Events`), and `Events.Kind.A`
+ * where `Kind` is an enum inside one: the member's symbol.
+ */
+function namespaceMember(node: ts.PropertyAccessExpression | ts.PropertyAccessChain | ts.ElementAccessExpression, target: ts.Expression, checker: ts.TypeChecker, exportCache: ResolvedExportCache): ts.Symbol | undefined {
+  const holder = holderSymbol(target, checker);
+  const name = getPropertyName(node);
+  if (!holder || name === null) {
+    return undefined;
+  }
+  // a plain `Kind.A` is read by the enum branch below, with the same result
+  const member = holder.flags & ts.SymbolFlags.Module
+    ? checker.getExportsOfModule(holder).find((exported) => exported.name === name)
+    : holder.flags & ts.SymbolFlags.Enum ? holder.exports?.get(ts.escapeLeadingUnderscores(name)) : undefined;
+  if (!member) {
+    return undefined;
+  }
+  return resolveExportedSymbol(member, checker, exportCache) ?? (member.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(member) : member);
+}
+
 function resolveIdentifier(node: ts.Identifier, checker: ts.TypeChecker, context: EvaluationContext, visited: Set<ts.Node>, evaluationCache: EvaluationCache, resolvedCallCache: ResolvedCallCache | undefined, returnPropagationCache: ReturnPropagationCache, exportCache: ResolvedExportCache,): ResolveResult {
   const boundSymbol = getValueSymbol(node, checker);
   if (boundSymbol && context.parameterBindings.has(boundSymbol)) {
@@ -388,12 +429,15 @@ function resolveIdentifier(node: ts.Identifier, checker: ts.TypeChecker, context
     }
   }
   // the name in a shorthand property (`{ name }`) stands for the variable `name`, not for the property
-  let symbol = boundSymbol;
-  if (!symbol) {
+  if (!boundSymbol) {
     return empty();
   }
+  return resolveIdentifierSymbol(boundSymbol, checker, context, visited, evaluationCache, resolvedCallCache, returnPropagationCache, exportCache);
+}
 
-  symbol = resolveExportedSymbol(symbol, checker, exportCache) ?? symbol;
+/** The value of a constant, an enum member or a variable with known assignments, from its symbol. */
+function resolveIdentifierSymbol(found: ts.Symbol, checker: ts.TypeChecker, context: EvaluationContext, visited: Set<ts.Node>, evaluationCache: EvaluationCache, resolvedCallCache: ResolvedCallCache | undefined, returnPropagationCache: ReturnPropagationCache, exportCache: ResolvedExportCache): ResolveResult {
+  const symbol = resolveExportedSymbol(found, checker, exportCache) ?? found;
   const cached = evaluationCache.get(symbol);
   if (cached) {
     return cached;

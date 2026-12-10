@@ -52,13 +52,15 @@ function templateExpression(occurrence: DynamicOccurrence): string {
   // no "(" gives indexOf -1, so slice(0) keeps the whole text
   const afterOpen = occurrence.callText.slice(occurrence.callText.indexOf("(") + 1);
   const expression = afterOpen.endsWith(")") ? afterOpen.slice(0, -1) : afterOpen;
-  // Angular qualifies a bare name with `this.`; the template never writes it
-  return occurrence.calleeText.includes("_angular_") ? expression.replace(/^this\./, "") : expression;
+  // Angular qualifies a bare name with `this.` (also inside an interpolated attribute); the template never writes it
+  return occurrence.calleeText.includes("_angular_") ? expression.replace(/(?<![\w$.])this\./g, "") : expression;
 }
 
 export class PluginRegistry {
   private readonly preprocessors: FilePreprocessor[] = [];
   private readonly sinkDetectors: SinkDetector[] = [];
+  // JSX attributes read like `event="..."`: `data-track` from the openpanel preset or a `{ "attribute" }` rule
+  private readonly eventAttributes = new Set<string>(["event"]);
   private readonly wrapperDetectors: WrapperDetector[] = [];
   private readonly dynamicEventReporters: DynamicEventReporter[] = [];
   private readonly includePatterns: string[] = [];
@@ -106,6 +108,15 @@ export class PluginRegistry {
 
   getIncludePatterns(): readonly string[] {
     return this.includePatterns;
+  }
+
+  registerEventAttribute(name: string): void {
+    this.eventAttributes.add(name);
+  }
+
+  /** The JSX attribute names whose value is an event name; always `event`. */
+  getEventAttributes(): ReadonlySet<string> {
+    return this.eventAttributes;
   }
 
   getSinkDetectors(): readonly SinkDetector[] {

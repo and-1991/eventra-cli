@@ -10,7 +10,7 @@ import { isEventraSdkTrackCall } from "../../src/analysis/sdk/isEventraTrackCall
 
 // This suite extends coverage of isEventraSdkTrackCall beyond what
 // crossFileSdkDetection.test.ts already exercises (the cross-file
-// `.track()`/wrapper detection fix from docs/audits/AUDIT-CLI-SDK.md #9 in the monorepo). That file
+// `.track()`/wrapper detection fix from the 2026-07-08 CLI and SDK audit, #9 in the monorepo). That file
 // covers the cross-file identifier/wrapper path end-to-end via EventraEngine;
 // this file targets isEventraSdkTrackCall directly (call, checker) => boolean
 // and sweeps the receiver/callee shapes the function itself branches on:

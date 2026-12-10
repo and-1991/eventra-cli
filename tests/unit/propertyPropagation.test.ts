@@ -390,13 +390,13 @@ describe("wrapper rest tuple parameter", () => {
     expect(events).not.toContain("user_not_event");
   });
 
-  it("does not register a wrapper for a name inside an array pattern in the tuple", async () => {
+  it("reads a name inside an array pattern in the tuple", async () => {
     const { events, wrappers } = await run({
       "tracker.ts": `${sdk} export function trackNestedArray(...[[event]]: [[string]]) { sdk.track(event); }`,
       "app.ts": `import { trackNestedArray } from "./tracker"; trackNestedArray(["nested_array_value"]);`,
     });
-    expect(wrappers).not.toContain("trackNestedArray");
-    expect(events).not.toContain("nested_array_value");
+    expect(wrappers).toContain("trackNestedArray");
+    expect(events).toContain("nested_array_value");
   });
 
   it("reads a prop of an object inside the tuple", async () => {
@@ -473,11 +473,7 @@ describe("unfollowed array patterns in a parameter", () => {
 
   it.each([
     ["a rest inside the tuple", `export function t(...[first, ...others]: [string, ...string[]]) { sdk.track(others[0]); }`, "sdk.track(others[0])"],
-    ["an array pattern on a parameter that is not a rest", `export function t([event]: [string]) { sdk.track(event); }`, "sdk.track(event)"],
     ["a rest inside an array pattern of a parameter", `export function t([first, ...more]: string[]) { sdk.track(more[0]); }`, "sdk.track(more[0])"],
-    ["an array pattern nested in the tuple", `export function t(...[[event]]: [[string]]) { sdk.track(event); }`, "sdk.track(event)"],
-    ["a local const taken from such a name", `export function t([event]: [string]) { const name = event; sdk.track(name); }`, "sdk.track(name)"],
-    ["an array pattern inside an object pattern", `export function t({ list: [event] }: { list: [string] }) { sdk.track(event); }`, "sdk.track(event)"],
   ])("lists the call as a name that is not known: %s", async (_label, code, call) => {
     const found = await dynamic({
       "tracker.ts": `${sdk} ${code}`,
@@ -493,6 +489,41 @@ describe("unfollowed array patterns in a parameter", () => {
   ])("keeps a wrapper that is followed as a wrapper: %s", async (_label, code) => {
     const found = await dynamic({ "tracker.ts": `${sdk} ${code}` });
     expect(found.map((o) => o.kind)).toEqual(["wrapper"]);
+  });
+
+  it.each([
+    ["an array pattern on a parameter that is not a rest", `export function t([event]: [string]) { sdk.track(event); }`, `t(["a_name"])`],
+    ["an array pattern nested in the tuple", `export function t(...[[event]]: [[string]]) { sdk.track(event); }`, `t(["a_name"])`],
+    ["a local const taken from such a name", `export function t([event]: [string]) { const name = event; sdk.track(name); }`, `t(["a_name"])`],
+    ["an array pattern inside an object pattern", `export function t({ list: [event] }: { list: [string] }) { sdk.track(event); }`, `t({ list: ["a_name"] })`],
+    ["a hole before the name", `export function t([, event]: [number, string]) { sdk.track(event); }`, `t([1, "a_name"])`],
+    ["an index of a rest parameter", `export function t(...args: string[]) { sdk.track(args[0]); }`, `t("a_name")`],
+    ["an index of a rest parameter after another one", `export function t(n: number, ...args: unknown[]) { sdk.track((args[1] as { e: string }).e); }`, `t(1, "x", { e: "a_name" })`],
+    ["an array kept in a constant", `export function t([event]: readonly string[]) { sdk.track(event); }`, `const list = ["a_name"] as const; t(list)`],
+  ])("reads the name the call passes: %s", async (_label, code, call) => {
+    const { events, wrappers } = await run({ "tracker.ts": `${sdk} ${code}`, "app.ts": `import { t } from "./tracker"; ${call};` });
+    expect(events).toEqual(["a_name"]);
+    expect(wrappers).toContain("t");
+  });
+
+  it.each([
+    ["an array the scan cannot see", `declare const list: [string]; t(list);`, "variable"],
+    ["a spread before the place", `declare const list: string[]; t([...list, "x"] as any);`, "expression"],
+    ["a spread into a rest parameter", `declare const list: string[]; r(...list);`, "expression"],
+  ])("lists a call whose array is not known: %s", async (_label, call, cause) => {
+    const found = await dynamic({
+      "tracker.ts": `${sdk} export function t([event]: [string]) { sdk.track(event); } export function r(...args: string[]) { sdk.track(args[0]); }`,
+      "app.ts": `import { t, r } from "./tracker"; ${call}`,
+    });
+    expect(found.filter((o) => o.kind === "unresolved").map((o) => o.cause)).toEqual([cause]);
+  });
+
+  it("says nothing about a literal that just does not have the place: a short array, a missing key, a plain value", async () => {
+    const found = await dynamic({
+      "tracker.ts": `${sdk} export function t([, event]: string[]) { sdk.track(event!); } export function o({ list: [event] }: { list: string[] }) { sdk.track(event); }`,
+      "app.ts": `import { t, o } from "./tracker"; t(["only"]); o({}); o("text" as any); o({ list: ["a"] });`,
+    });
+    expect(found.filter((o) => o.kind === "unresolved")).toEqual([]);
   });
 
   it("keeps a callback's own cause for an array pattern given to forEach", async () => {

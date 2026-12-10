@@ -2,7 +2,7 @@
 
 import ts from "typescript";
 
-import { classifyDynamic, type DynamicCause, type DynamicKind } from "./dynamicCause";
+import { classifyDynamic, type DynamicCause, type DynamicClassification, type DynamicKind } from "./dynamicCause";
 
 /** A track() call site whose event-name argument could not be resolved to a plain string literal. */
 export interface DynamicOccurrence {
@@ -48,9 +48,10 @@ export function recordDynamicOccurrence(
   calleeText: string,
   resolvedValues: readonly string[],
   out: DynamicOccurrence[],
-  name?: { readonly expression: ts.Expression; readonly checker: ts.TypeChecker },
+  name?: { readonly expression: ts.Expression; readonly checker: ts.TypeChecker } | DynamicClassification,
 ): void {
-  out.push({ ...occurrenceAt(node, calleeText, resolvedValues), ...(name ? classifyDynamic(name.expression, name.checker) : {}) });
+  const classification = name && "expression" in name ? classifyDynamic(name.expression, name.checker) : name;
+  out.push({ ...occurrenceAt(node, calleeText, resolvedValues), ...classification });
 }
 
 /**

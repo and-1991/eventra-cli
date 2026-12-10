@@ -5,12 +5,19 @@ import {expandExcludePatterns, withDefaultExcludes} from "../core/scanFilters";
 
 /**
  * Analytics added with a `<script>` tag instead of an npm package: package.json says nothing about it, so `init`
- * looks for the loader's URL in the code. gtag.js is the common case (`<script src="https://www.googletagmanager.com/gtag/js?id=G-...">`
- * in `index.html`, or the same URL set from code), and the `ga4` preset reads `gtag("event", ...)` and `window.gtag(...)`
- * with no package behind them.
+ * looks for the loader in the code: its URL, or a line only the vendor's copy-paste snippet has. gtag.js
+ * (`<script src="https://www.googletagmanager.com/gtag/js?id=G-...">` in `index.html`, or the same URL set from code),
+ * the Segment snippet (it loads `cdn.segment.com/analytics.js`), the Amplitude snippet or script (`cdn.amplitude.com`)
+ * the PostHog snippet (it loads `/static/array.js` from PostHog's assets host) and the OpenPanel script
+ * (`openpanel.dev/op1.js`). Each preset reads the global the snippet sets up (`gtag(...)`, `analytics.track(...)`,
+ * `amplitude.track(...)`, `posthog.capture(...)`, `op("track", ...)`) with no package behind it.
  */
 export const SCRIPT_MARKERS: Readonly<Record<string, readonly string[]>> = {
   ga4: ["googletagmanager.com/gtag/js"],
+  segment: ["cdn.segment.com/analytics.js", "cdn.segment.io/analytics.js"],
+  amplitude: ["cdn.amplitude.com/libs/", "cdn.amplitude.com/script/"],
+  posthog: ["-assets.i.posthog.com", "posthog.com/static/array.js", "window.posthog=e"],
+  openpanel: ["openpanel.dev/op1.js"],
 };
 
 /** Where a loader is written: source files, and the HTML or component files a `<script>` tag sits in. */
@@ -41,13 +48,12 @@ export async function detectScriptPresets(root: string, exclude: readonly string
   const found: ScriptPreset[] = [];
   // in path order, so the file named is the same on every machine
   for (const file of files.sort().slice(0, maxFiles)) {
-    // Stryker disable next-line all: equivalent while ga4 is the only preset looked for, and the break only saves reading
+    // Stryker disable next-line all: equivalent, the break only saves reading
     const remaining = wanted.filter(([preset]) => !found.some((hit) => hit.preset === preset));
     // Stryker disable next-line ConditionalExpression: as above
     if (remaining.length === 0) break;
     const content = await readSmall(`${root}/${file}`);
     for (const [preset, markers] of remaining) {
-      // Stryker disable next-line MethodExpression: equivalent while each preset has one marker
       if (markers.some((marker) => content.includes(marker))) found.push({preset, file});
     }
   }

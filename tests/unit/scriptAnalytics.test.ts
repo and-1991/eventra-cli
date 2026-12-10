@@ -53,6 +53,33 @@ describe("detectScriptPresets", () => {
     expect(await detectScriptPresets(root, INIT_EXCLUDE, new Set())).toEqual([]);
   });
 
+  it("finds the Segment, Amplitude and PostHog snippets, each by its own loader", async () => {
+    write("a/segment.html", `<script>!function(){var i="analytics",analytics=window[i]=window[i]||[];t.src="https://cdn.segment.com/analytics.js/v1/" + key + "/analytics.min.js"}();</script>`);
+    write("b/amplitude.html", `<script src="https://cdn.amplitude.com/script/KEY.js"></script>`);
+    write("c/posthog.ts", `p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js"`);
+    write("d/old-amplitude.html", `<script src="https://cdn.amplitude.com/libs/analytics-browser-2.11.1-min.js.gz"></script>`);
+    write("e/old-posthog.html", `<script>!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[])}(document,window.posthog||[]);</script>`);
+    expect(await detectScriptPresets(root, INIT_EXCLUDE, new Set())).toEqual([
+      { preset: "segment", file: "a/segment.html" },
+      { preset: "amplitude", file: "b/amplitude.html" },
+      { preset: "posthog", file: "c/posthog.ts" },
+    ]);
+    for (const [file, preset] of [["d/old-amplitude.html", "amplitude"], ["e/old-posthog.html", "posthog"]]) {
+      const other = fs.mkdtempSync(path.join(os.tmpdir(), "eventra-script-one-"));
+      try {
+        write(file, fs.readFileSync(path.join(root, file), "utf8"), other);
+        expect(await detectScriptPresets(other, INIT_EXCLUDE, new Set())).toEqual([{ preset, file }]);
+      } finally {
+        fs.rmSync(other, { recursive: true, force: true });
+      }
+    }
+  });
+
+  it("does not take an npm import or a mention of the vendor for a snippet", async () => {
+    write("src/a.ts", `import posthog from "posthog-js"; import { AnalyticsBrowser } from "@segment/analytics-next"; import * as amplitude from "@amplitude/analytics-browser";\nposthog.init(key, { api_host: "https://us.i.posthog.com" });`);
+    expect(await detectScriptPresets(root, INIT_EXCLUDE, new Set())).toEqual([]);
+  });
+
   it("looks for nothing when package.json already gave the preset", async () => {
     write("page.ts", LOADER);
     expect(await detectScriptPresets(root, INIT_EXCLUDE, new Set(["ga4"]))).toEqual([]);

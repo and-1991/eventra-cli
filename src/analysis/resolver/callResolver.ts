@@ -229,10 +229,10 @@ function getExpressionSymbol(expression: ts.Expression, checker: ts.TypeChecker)
 }
 
 export function resolveFunctionFromCall(expression: ts.Expression, checker: ts.TypeChecker, callCache: ResolvedCallCache, exportCache: ResolvedExportCache, hops = 0): ts.FunctionLikeDeclaration | null {
-  // useTracker()("x")
-  let callee = expression;
-  while (ts.isParenthesizedExpression(callee)) {
-    callee = callee.expression;
+  // useTracker()("x"), and `(helper as any)(capture)`: the function behind a cast
+  const callee = unwrapExpression(expression);
+  if (callee !== expression) {
+    return resolveFunctionFromCall(callee, checker, callCache, exportCache, hops);
   }
   if (ts.isCallExpression(callee)) {
     return resolveReturnedFunction(callee, checker, callCache, exportCache, hops);
@@ -270,7 +270,10 @@ export function resolveFunctionFromCall(expression: ts.Expression, checker: ts.T
         ? resolveReturnedFunction(initializer, checker, callCache, exportCache, hops)
         : ts.isBindingElement(declaration)
           ? resolveBinding(declaration, checker, callCache, exportCache, hops)
-          : null
+          // `const f: any = helper` / `const f = api.send`: another name for a function, whatever type is written
+          : initializer && (ts.isIdentifier(initializer) || ts.isPropertyAccessExpression(initializer)) && hops < MAX_RETURN_HOPS
+            ? resolveFunctionFromCall(initializer, checker, callCache, exportCache, hops + 1)
+            : null
     );
     if (!resolved) {
       continue;

@@ -782,8 +782,8 @@ describe("sinks: rule validation details", () => {
     const warnings: string[] = [];
     resolveSinkRules([{ preset: "nope" }, {}, { callee: "a.b", nameArg: -1 }], (m) => warnings.push(m));
     expect(warnings).toEqual([
-      'Eventra: unknown sinks preset "nope" (available: posthog, segment, amplitude, ga4) - skipped.',
-      'Eventra: sinks rule needs a "preset" or a dotted "callee" like "analytics.track" - skipped.',
+      'Eventra: unknown sinks preset "nope" (available: posthog, segment, amplitude, openpanel, ga4) - skipped.',
+      'Eventra: sinks rule needs a "preset", a dotted "callee" like "analytics.track" or an "attribute" like "data-track" - skipped.',
       'Eventra: sinks rule "a.b" has an invalid "nameArg" - skipped.',
     ]);
   });
@@ -1418,7 +1418,7 @@ describe("sinks: hand-edited config with wrong types", () => {
     const bad = [5, null, {}, [], true].map((callee) => ({ callee }) as unknown as SinkRuleConfig);
     expect(resolveSinkRules(bad, (m) => warnings.push(m))).toEqual([]);
     expect(warnings).toHaveLength(5);
-    expect(warnings.every((w) => w.includes('needs a "preset" or a dotted "callee"'))).toBe(true);
+    expect(warnings.every((w) => w.includes('needs a "preset", a dotted "callee"'))).toBe(true);
   });
 
   it("skips a rule whose preset is not a string", () => {
@@ -1579,5 +1579,127 @@ describe("the SDK reached through .call and import = require", () => {
     expect(await run(`import sdk = require("${SDK}");\nconst t = new sdk.Eventra({ apiKey: "k" });\nt.track("import.equals");\n`)).toEqual(["import.equals"]);
     expect(await run(`import other = require("other-sdk");\nconst t = new other.Eventra({ apiKey: "k" });\nt.track("not.sdk");\n`)).toEqual([]);
     expect(await run(`import Eq = Some.Namespace;\nnew Eq.Eventra().track("not.a.require");\ndeclare namespace Some { namespace Namespace { class Eventra {} } }\n`)).toEqual([]);
+  });
+});
+
+describe("sinks: openpanel preset (from Midday)", () => {
+  const OPENPANEL = [{ preset: "openpanel" }];
+
+  it("reads the hook's track, a renamed one, the client and the script's global, and not other commands", async () => {
+    const { events } = await scan(OPENPANEL, {
+      "client.tsx": `import { useOpenPanel } from "@openpanel/nextjs";
+        export const track = (options: { event: string }) => { const { track: openTrack } = useOpenPanel(); const { event, ...rest } = options; openTrack(event, rest); };
+        export function C() { const { track } = useOpenPanel(); track("op.hook"); return null; }`,
+      "server.ts": `import { OpenPanel } from "@openpanel/sdk";
+        const op = new OpenPanel({ clientId: "x" }); op.track("op.client");`,
+      "global.ts": `declare const window: any; window.op("track", "op.global"); window.op("init", { clientId: "x" });`,
+      "use.ts": `import { track } from "./client"; track({ event: "op.wrapped" });`,
+    });
+    expect(events).toEqual(["op.client", "op.global", "op.hook", "op.wrapped"]);
+  });
+
+  it("does not read a track() that comes from somewhere else, renamed or not", async () => {
+    const { events } = await scan(OPENPANEL, {
+      "a.ts": `declare function useOther(): { track(n: string): void };
+        const { track: send } = useOther(); send("not.op"); const { track } = useOther(); track("not.op2");`,
+    });
+    expect(events).toEqual([]);
+  });
+
+  it("reads data-track on any JSX tag, and a value it can resolve", async () => {
+    const { events, dynamic } = await scan(OPENPANEL, {
+      "a.tsx": `const NAME = "op.const";
+        declare const unknown: string;
+        export const A = () => <><button data-track="op.attr" /><a data-track={NAME} /><i data-track={unknown} /><b data-other="no" /></>;`,
+    });
+    expect(events).toEqual(["op.attr", "op.const"]);
+    expect(dynamic.map((d) => d.cause)).toEqual(["variable"]);
+  });
+
+  it("reads data-track and event inside a spread written in place, and nothing from other keys", async () => {
+    const { events } = await scan(OPENPANEL, {
+      "a.tsx": `const L = { AssistantStopped: { name: "op.spread" } } as const;
+        declare const busy: boolean;
+        export const A = () => <>
+          <button {...(busy ? { "data-track": L.AssistantStopped.name } : {})} />
+          <i {...(busy && { event: "event.spread" })} />
+          <b {...{ "data-other": "no", title: "no" }} />
+        </>;`,
+    });
+    expect(events).toEqual(["event.spread", "op.spread"]);
+  });
+
+  it("leaves data-track alone without the preset", async () => {
+    const { events } = await scan(POSTHOG, { "a.tsx": `export const A = () => <button data-track="op.attr" />;` });
+    expect(events).toEqual([]);
+  });
+});
+
+describe("sinks: attribute rules and a dotted nameProperty", () => {
+  it("reads a JSX attribute named by a rule, a namespaced one included, and skips an invalid name", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { events } = await scan([{ attribute: "data-analytics" }, { attribute: "track:name" }, { attribute: "bad name" }], {
+        "a.tsx": `export const A = () => <><button data-analytics="attr.one" /><i track:name="attr.two" /></>;`,
+      });
+      expect(events).toEqual(["attr.one", "attr.two"]);
+      expect(warn.mock.calls.flat().join("\n")).toContain(`invalid "attribute"`);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("reads a name inside nested objects (next-safe-action metadata), through a constant and a wrapper", async () => {
+    const { events } = await scan([{ callee: "metadata", nameProperty: "track.event" }], {
+      "a.ts": `declare const client: { metadata(m: unknown): unknown };
+        client.metadata({ name: "a", track: { event: "meta.inline", channel: "c" } });
+        client.metadata({ name: "no track" });
+        client.metadata({ track: { channel: "no event" } });
+        const T = { event: "meta.const" } as const;
+        client.metadata({ track: T });
+        function wrap(options: { event: string }) { client.metadata({ track: options }); }
+        wrap({ event: "meta.wrapped" });`,
+    });
+    expect(events).toEqual(["meta.const", "meta.inline", "meta.wrapped"]);
+  });
+
+  it("skips a nameProperty that is not a dotted path", () => {
+    const warn = vi.fn();
+    expect(resolveSinkRules([{ callee: "a", nameProperty: "track..event" }, { callee: "b", nameProperty: ".event" }, { callee: "c", nameProperty: "track.event" }], warn)).toEqual([
+      { callee: "c", nameArg: 0, nameProperty: "track.event" },
+    ]);
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("sinks: a constant object passed to a wrapper that reads its name (from Midday)", () => {
+  it("reads the name off a constant, a member of a constant catalog and an imported one", async () => {
+    const { events, dynamic } = await scan([{ callee: "track", nameProperty: "event" }], {
+      "events.ts": `export const LogEvents = { InboxConnected: { name: "inbox.connected" }, Nested: { Deep: { name: "nested.deep" } } };`,
+      "a.ts": `import { LogEvents } from "./events";
+        declare function track(o: { event: string }): void;
+        const ONE = { name: "one" };
+        function trackEvent(event: { name: string }) { track({ event: event.name }); }
+        trackEvent(ONE);
+        trackEvent(LogEvents.InboxConnected);
+        trackEvent(LogEvents["Nested"].Deep);
+        let mutable = { name: "not.const" };
+        trackEvent(mutable);`,
+    });
+    expect(events).toEqual(["inbox.connected", "nested.deep", "one"]);
+    expect(dynamic.filter((d) => d.kind === "unresolved").map((d) => d.line)).toEqual([9]);
+  });
+});
+
+describe("SDK: a tracker typed with its event names (SDK 2.3.0)", () => {
+  it("finds the calls of new Eventra<AppEvent>() and of its scopes", async () => {
+    const { events } = await scan([], {
+      "a.ts": `import { Eventra } from "@eventra_dev/eventra-sdk";
+        type AppEvent = "checkout.completed" | "signup.started";
+        export const tracker = new Eventra<AppEvent>({ apiKey: "k" });
+        tracker.track("checkout.completed");
+        tracker.withUser("u").track("signup.started");`,
+    });
+    expect(events).toEqual(["checkout.completed", "signup.started"]);
   });
 });

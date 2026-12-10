@@ -28,7 +28,8 @@ export function unwrapExpression(expression: ts.Expression): ts.Expression {
 // payload["event"] -> "event"
 export function getPropertyName(node: ts.PropertyAccessExpression | ts.PropertyAccessChain | ts.ElementAccessExpression): string | null {
   if (ts.isElementAccessExpression(node)) {
-    if (!node.argumentExpression || !ts.isStringLiteral(node.argumentExpression)) {
+    // `props["event"]`, and `rest[0]`: an index is a property named by its digits
+    if (!node.argumentExpression || !(ts.isStringLiteral(node.argumentExpression) || ts.isNumericLiteral(node.argumentExpression))) {
       return null;
     }
     return node.argumentExpression.text;

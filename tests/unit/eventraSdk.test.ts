@@ -126,6 +126,7 @@ describe("isValidEventName", () => {
 describe("EVENTRA_SDK_SHIM", () => {
   it("declares the SDK module with a track() method", () => {
     expect(EVENTRA_SDK_SHIM).toContain(`declare module "${EVENTRA_SDK_PACKAGE}"`);
-    expect(EVENTRA_SDK_SHIM).toContain("track(name: string, options?: TrackOptions): void;");
+    expect(EVENTRA_SDK_SHIM).toContain("track(name: E, options?: TrackOptions): void;");
+    expect(EVENTRA_SDK_SHIM).toContain("export class Eventra<E extends string = string>");
   });
 });

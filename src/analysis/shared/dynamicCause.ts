@@ -12,7 +12,7 @@ import { unwrapExpression } from "./utils";
 export type DynamicKind = "wrapper" | "unresolved";
 
 /** Why an unresolved name is not known; `parameter` is the cause of a wrapper's call. */
-export type DynamicCause = "parameter" | "env" | "variable" | "template" | "call" | "expression" | "callback" | "pattern";
+export type DynamicCause = "parameter" | "env" | "variable" | "template" | "call" | "expression" | "callback" | "pattern" | "depth";
 
 export interface DynamicClassification {
   readonly kind: DynamicKind;
@@ -63,10 +63,7 @@ function isUnfollowableArrayBinding(declaration: ts.Declaration): boolean {
   let node: ts.Node = declaration;
   while (ts.isBindingElement(node)) {
     const pattern: ts.Node = node.parent;
-    if (ts.isArrayBindingPattern(pattern)) {
-      const owner = pattern.parent;
-      if (node.dotDotDotToken || !ts.isParameter(owner) || !owner.dotDotDotToken) return true;
-    }
+    if (ts.isArrayBindingPattern(pattern) && node.dotDotDotToken) return true;
     node = pattern.parent;
   }
   return false;
@@ -78,6 +75,17 @@ function isParameterBinding(declaration: ts.Declaration): boolean {
     node = node.parent?.parent;
   }
   return node !== undefined && ts.isParameter(node);
+}
+
+/** The initializer of the constant `Events.NAME` reads, when `Events` is a namespace or a module (`import * as Events`). */
+function namespaceConstant(access: ts.PropertyAccessExpression, checker: ts.TypeChecker): ts.Expression | undefined {
+  let holder = checker.getSymbolAtLocation(ts.isPropertyAccessExpression(access.expression) ? access.expression.name : access.expression);
+  if (holder && holder.flags & ts.SymbolFlags.Alias) holder = checker.getAliasedSymbol(holder);
+  if (!holder || !(holder.flags & ts.SymbolFlags.Module)) return undefined;
+  let member = checker.getSymbolAtLocation(access.name);
+  if (member && member.flags & ts.SymbolFlags.Alias) member = checker.getAliasedSymbol(member);
+  const declaration = member?.valueDeclaration;
+  return declaration && ts.isVariableDeclaration(declaration) && (ts.getCombinedNodeFlags(declaration) & ts.NodeFlags.Const) !== 0 ? declaration.initializer : undefined;
 }
 
 /** `a.b.c` / `a?.b` / `a[k]` -> `a`; `this.props.x` has the root `this`. */
@@ -132,6 +140,14 @@ export function classifyDynamic(expression: ts.Expression, checker: ts.TypeCheck
   }
   if (!ts.isIdentifier(root)) {
     return unresolved("expression");
+  }
+  // `Events.NAME` where `Events` is a namespace or a module: the answer is in what that constant is set from
+  const member = ts.isPropertyAccessExpression(expr) ? namespaceConstant(expr, checker) : undefined;
+  if (member && hops < MAX_HOPS) {
+    const origin = classifyDynamic(member, checker, hops + 1);
+    if (origin.kind === "wrapper" || origin.cause !== "expression") {
+      return origin;
+    }
   }
   const declarations = checker.getSymbolAtLocation(root)?.getDeclarations() ?? [];
   if (declarations.some((declaration) => ts.isParameter(declaration) || isParameterBinding(declaration))) {

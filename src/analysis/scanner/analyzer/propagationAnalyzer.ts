@@ -85,6 +85,39 @@ function resolveObjectBinding(parameter: ts.ParameterDeclaration, pattern: ts.Ob
         return nested;
       }
     }
+    // { args: [event] }
+    if (ts.isArrayBindingPattern(element.name)) {
+      const nested = resolveArrayBinding(parameter, element.name, identifier, nextPath);
+      if (nested) {
+        return nested;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * `function track([event, props])` and `{ args: [event] }`: a name in an array pattern is the element at its place,
+ * written as the index in the path (`["0"]`). A `...rest` inside it is not followed: it is a new array.
+ */
+function resolveArrayBinding(parameter: ts.ParameterDeclaration, pattern: ts.ArrayBindingPattern, identifier: ts.Identifier, parentPath: readonly string[]): ResolvedParameterBinding | null {
+  for (const [index, element] of pattern.elements.entries()) {
+    if (ts.isOmittedExpression(element) || element.dotDotDotToken) {
+      continue;
+    }
+    const path = [...parentPath, String(index)];
+    if (ts.isIdentifier(element.name)) {
+      if (element.name.text === identifier.text) {
+        return {parameter, propertyPath: path};
+      }
+      continue;
+    }
+    const nested = ts.isObjectBindingPattern(element.name)
+      ? resolveObjectBinding(parameter, element.name, identifier, path)
+      : resolveArrayBinding(parameter, element.name, identifier, path);
+    if (nested) {
+      return nested;
+    }
   }
   return null;
 }
@@ -105,12 +138,12 @@ function resolveRestTuple(parameter: ts.ParameterDeclaration, pattern: ts.ArrayB
       }
       continue;
     }
-    // `...[{ event }, props]`: a prop of the object at this position
-    if (ts.isObjectBindingPattern(element.name)) {
-      const nested = resolveObjectBinding(parameter, element.name, identifier, []);
-      if (nested) {
-        return {...nested, argumentOffset: offset};
-      }
+    // `...[{ event }, props]` / `...[[event], props]`: a prop of the object, or an element of the array, at this position
+    const nested = ts.isObjectBindingPattern(element.name)
+      ? resolveObjectBinding(parameter, element.name, identifier, [])
+      : resolveArrayBinding(parameter, element.name, identifier, []);
+    if (nested) {
+      return {...nested, argumentOffset: offset};
     }
   }
   return null;
@@ -149,6 +182,15 @@ function resolveDirectParameter(fn: ts.FunctionLikeDeclaration, identifier: ts.I
     if (parameter.dotDotDotToken && ts.isArrayBindingPattern(parameter.name)) {
       const resolved = resolveRestTuple(parameter, parameter.name, identifier);
       // Stryker disable next-line ConditionalExpression: equivalent, a rest parameter is the last one, so returning null here is what the loop would end with
+      if (resolved) {
+        return resolved;
+      }
+      continue;
+    }
+    // array pattern
+    // function x([event, props])
+    if (ts.isArrayBindingPattern(parameter.name)) {
+      const resolved = resolveArrayBinding(parameter, parameter.name, identifier, []);
       if (resolved) {
         return resolved;
       }
@@ -235,6 +277,19 @@ function resolveParameter(fn: ts.FunctionLikeDeclaration, identifier: ts.Identif
   return resolveDirectParameter(fn, identifier) ?? resolveLocalAlias(fn, identifier, checker, 0);
 }
 
+/**
+ * `function track(...args) { sdk.track(args[0]) }`: an index read off a rest parameter is the argument that many
+ * places after the parameter's own, and what follows the index is read off that argument.
+ */
+function restIndexRead(binding: ResolvedParameterBinding, path: readonly string[]): {binding: ResolvedParameterBinding; path: readonly string[]} {
+  const [first, ...tail] = path;
+  const isRest = binding.parameter.dotDotDotToken !== undefined && ts.isIdentifier(binding.parameter.name) && binding.propertyPath.length === 0 && binding.argumentOffset === undefined;
+  if (!isRest || first === undefined || !/^\d+$/.test(first)) {
+    return {binding, path};
+  }
+  return {binding: {parameter: binding.parameter, propertyPath: [], viaAlias: true, argumentOffset: Number(first)}, path: tail};
+}
+
 // a class component's props stand in for a parameter that is not in the list
 const parameterIndex = (fn: ts.FunctionLikeDeclaration, binding: ResolvedParameterBinding): number => Math.max(0, argumentIndexOf(fn, binding.parameter)) + (binding.argumentOffset ?? 0);
 
@@ -303,10 +358,13 @@ function collectPropagations(fn: ts.FunctionLikeDeclaration, sinks: readonly Tra
         if (!identifier) {
           continue;
         }
-        const parameter = resolveParameter(fn, identifier, checker);
-        if (!parameter || !readable(parameter, propertyPath)) {
+        const found = resolveParameter(fn, identifier, checker);
+        if (!found || !readable(found, propertyPath)) {
           continue;
         }
+        const read = restIndexRead(found, propertyPath);
+        const parameter = read.binding;
+        propertyPath = read.path;
 
         result.push({
           sourceParameter: parameter.parameter,
@@ -374,16 +432,21 @@ function collectPropagations(fn: ts.FunctionLikeDeclaration, sinks: readonly Tra
           if (!identifier) {
             continue;
           }
-          const parameter = resolveParameter(fn, identifier, checker);
-          if (!parameter || !readable(parameter, readPath)) {
+          const found = resolveParameter(fn, identifier, checker);
+          if (!found || !readable(found, readPath)) {
             continue;
           }
+          const read = restIndexRead(found, readPath);
+          const parameter = read.binding;
+          readPath = read.path;
           result.push({
             sourceParameter: parameter.parameter,
             sourceParameterIndex: parameterIndex(fn, parameter),
-            propertyPath: [...parameter.propertyPath, ...readPath],
+            // `metadata({ track: options })` read by `"track.event"`: the rest of the rule's path is read off what is passed
+            propertyPath: [...parameter.propertyPath, ...readPath, ...tracked.propertyPath.slice(1)],
             targetNode: initializer,
-            ...(parameter.viaAlias ? {viaAlias: true} : {}),
+            // the name is below what the sink's argument holds, so it is read off the caller's argument by the path
+            ...(parameter.viaAlias || tracked.propertyPath.length > 1 ? {viaAlias: true} : {}),
           });
         }
       }

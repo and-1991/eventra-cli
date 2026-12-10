@@ -12,7 +12,7 @@ export interface ResolvedSinkRule {
   readonly callee: string;
   /** Zero-based index of the argument holding the event name. Default 0. */
   readonly nameArg: number;
-  /** When the argument is an object literal, read the event name from this property. */
+  /** When the argument is an object literal, read the event name from this property: a dotted path reads into nested objects ("track.event"). */
   readonly nameProperty?: string;
   /**
    * When set, the call's receiver (`x` in `x.capture(...)`, or the callee itself for a bare call)
@@ -64,6 +64,16 @@ export const PRESET_PACKAGES: Readonly<Record<string, readonly PresetPackage[]>>
     pkg("@amplitude/unified"),
     pkg("amplitude-js", { legacy: true }),
   ],
+  openpanel: [
+    pkg("@openpanel/nextjs"),
+    pkg("@openpanel/web"),
+    pkg("@openpanel/sdk"),
+    pkg("@openpanel/react-native"),
+    pkg("@openpanel/astro"),
+    // the client hangs off the request (`req.op.track`) or comes from an auto-import (`useOpenPanel()` in Nuxt)
+    pkg("@openpanel/express", { detectOnly: true }),
+    pkg("@openpanel/nuxt", { detectOnly: true }),
+  ],
   ga4: [
     pkg("react-ga4"),
     pkg("vue-gtag"),
@@ -105,6 +115,12 @@ export const SINK_PRESETS: Readonly<Record<string, readonly ResolvedSinkRule[]>>
     { callee: "track", nameArg: 0, nameProperty: "event_type", modules: modulesOf("amplitude") },
     { callee: "logEvent", nameArg: 0, nameProperty: "event_type", modules: modulesOf("amplitude") },
   ],
+  openpanel: [
+    // `const { track } = useOpenPanel(); track("x", props)`, `new OpenPanel({ ... }).track("x")`, any variable name.
+    { callee: "track", nameArg: 0, modules: modulesOf("openpanel") },
+    // the script snippet's global: `window.op("track", "x", props)`; other commands (`op("init")`) are not events
+    { callee: "op", nameArg: 1, when: { arg: 0, equals: "track" } },
+  ],
   ga4: [
     // gtag("event", "x", params): the name is the second argument, and only for the "event" command
     // (`gtag("config", id)` and `gtag("set", ...)` are not events). `window.gtag` and nuxt-gtag's
@@ -121,6 +137,11 @@ export const SINK_PRESETS: Readonly<Record<string, readonly ResolvedSinkRule[]>>
     // react-ga4: ReactGA.event("x", params) or ReactGA.event({ category, action: "x" }).
     { callee: "event", nameArg: 0, nameProperty: "action", modules: modulesOf("ga4", ["react-ga4"]) },
   ],
+};
+
+/** JSX attributes whose value is an event name, per preset: OpenPanel sends `data-track` on a click. */
+export const SINK_PRESET_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
+  openpanel: ["data-track"],
 };
 
 export interface DetectedPreset {
