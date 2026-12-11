@@ -258,7 +258,7 @@ The [name rules](#event-name-rules-aligned-with-sdk) below apply to these events
 | Rule | Limit |
 |------|--------|
 | Max length | **64 characters** (same as SDK): a longer name is cut to 64, as `track()` does (never in the middle of an emoji), so the catalog holds what is sent |
-| Characters | The SDK's own rule: NUL, line breaks and half of a surrogate pair are removed (the SDK and the server remove them too), the rest is trimmed. Any other character is kept, emoji, `!`, `?` and tabs included, so `track("Launch! 🚀")` is listed as `Launch! 🚀` |
+| Characters | The SDK's own rule: invisible characters are removed (control characters such as tabs and line breaks, zero-width spaces, direction marks and overrides, the BOM, the soft hyphen, tag characters), as is half of a surrogate pair; the SDK and the server remove them too, so two names that look the same are one event. The zero-width joiners that build emoji such as 👨‍👩‍👧 are kept. The rest is trimmed. Any other character is kept, emoji, `!` and `?` included, so `track("Launch! 🚀")` is listed as `Launch! 🚀` |
 | Position | First argument of `.track(name, options?)` |
 
 The second argument (`userId`, `properties`) is **not** used as the event name.

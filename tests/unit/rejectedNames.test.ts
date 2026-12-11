@@ -57,7 +57,7 @@ describe("rejected event names", () => {
     const { events, rejected } = await scan(
       `${HEAD}sdk.track("good.one");\nsdk.track("tab\\there");\nsdk.track("rocket 🚀");\nsdk.track("${"x".repeat(70)}");\nsdk.track("");\nsdk.track("line\\nbreak");\n`,
     );
-    expect(events).toEqual(["good.one", "linebreak", "rocket 🚀", "tab\there", "x".repeat(64)]);
+    expect(events).toEqual(["good.one", "linebreak", "rocket 🚀", "tabhere", "x".repeat(64)]);
     expect(rejected.map((r) => [r.line, r.name, r.reason])).toEqual([[7, "", "the name is empty"]]);
     expect(rejected[0].calleeText).toBe("sdk.track");
     expect(rejected[0].fileName).toMatch(/a\.ts$/);

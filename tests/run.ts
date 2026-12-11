@@ -56,7 +56,7 @@ const fixtures: Array<{
       "Server Side: Envelope Sent",
       "$pageview",
       // every name the SDK would send is a catalog name too
-      "Bad\tName",
+      "BadName",
       "Launch! 🚀",
     ],
     mustNotInclude: ["distinct-user-1", "Camera: Photo Taken"],

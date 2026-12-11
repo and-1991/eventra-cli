@@ -71,7 +71,8 @@ describe("normalizeEventName", () => {
     expect(normalizeEventName("is it ok?")).toBe("is it ok?");
     expect(normalizeEventName("emoji🎉event")).toBe("emoji🎉event");
     expect(normalizeEventName("a=b;c")).toBe("a=b;c");
-    expect(normalizeEventName("tab\tseparated")).toBe("tab\tseparated");
+    expect(normalizeEventName("tab\tseparated")).toBe("tabseparated");
+    expect(normalizeEventName("sign\u200bup\u202e")).toBe("signup");
     expect(normalizeEventName("\ud83d")).toBeNull();
     expect(normalizeEventName("line\nbreak")).toBe("linebreak");
     expect(normalizeEventName("a\u0000b")).toBe("ab");
