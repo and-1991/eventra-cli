@@ -9,9 +9,10 @@ vi.mock("../../src/core/projectScanner", () => ({ scanProject }));
 import { collectCatalogMeta, countUnresolved, detectBranch, isPullRequestBuild } from "../../src/core/catalogMeta";
 import type { EventraConfig } from "../../src/types";
 
-const config = (events: string[]): EventraConfig => ({
+const config = (events: string[], extra: Partial<EventraConfig> = {}): EventraConfig => ({
   events,
   sync: { include: [], exclude: [] },
+  ...extra,
 });
 
 const occurrence = (resolvedValues: string[]) =>
@@ -22,7 +23,9 @@ function fakeScan(events: string[], skipped: unknown[] = [], dynamic: string[][]
     engine: {
       getAllEvents: () => events,
       getAllDynamicOccurrences: () => dynamic.map(occurrence),
+      getAllRejectedNames: () => (extra.rejected as unknown[]) ?? [],
     },
+    plugins: { attributeToSources: (items: unknown[]) => items },
     skipped,
     unread,
     ignored: [],
@@ -172,12 +175,30 @@ describe("collectCatalogMeta", () => {
   afterEach(() => vi.restoreAllMocks());
 
   it("is complete when nothing was skipped and eventra.json matches the scan", async () => {
-    fakeScan(["a", "b"], [], [[], ["x"]]);
+    fakeScan(["a", "b"], [], [["x"]]);
     expect(await collectCatalogMeta(config(["b", "a"]))).toEqual({
       complete: true,
-      dynamicCount: 1,
+      dynamicCount: 0,
       branch: "main",
+      reasons: [],
     });
+  });
+
+  it("is incomplete, like check --strict, when a dynamic name is unresolved, unless dynamicEvents is declared", async () => {
+    fakeScan(["a"], [], [[], ["x"]]);
+    const meta = await collectCatalogMeta(config(["a"]));
+    expect(meta).toMatchObject({ complete: false, dynamicCount: 1, reasons: ["1 dynamic event name"] });
+    expect((await collectCatalogMeta(config(["a"], { dynamicEvents: ["b"] }))).complete).toBe(true);
+  });
+
+  it("is incomplete, like check --strict, when the code has an event name the CLI cannot accept", async () => {
+    fakeScan(["a"], [], [], [], { rejected: [{ fileName: "/p/a.ts", name: "", reason: "the name is empty" }] });
+    expect(await collectCatalogMeta(config(["a"]))).toMatchObject({ complete: false, reasons: ["1 event name the CLI cannot accept"] });
+  });
+
+  it("names eventra.json being out of date as the reason", async () => {
+    fakeScan(["a", "b"]);
+    expect((await collectCatalogMeta(config(["a"]))).reasons).toEqual(["eventra.json is out of date (run 'eventra sync')"]);
   });
 
   it("is incomplete for a pull / merge request build, even when everything else matches", async () => {
@@ -225,7 +246,7 @@ describe("collectCatalogMeta", () => {
 
   it("is incomplete and omits dynamicCount when the scan throws", async () => {
     scanProject.mockRejectedValue(new Error("boom"));
-    expect(await collectCatalogMeta(config(["a"]))).toEqual({ complete: false, branch: "main" });
+    expect(await collectCatalogMeta(config(["a"]))).toEqual({ complete: false, branch: "main", reasons: ["the scan failed"] });
   });
 
   it("omits the branch when it is unknown", async () => {

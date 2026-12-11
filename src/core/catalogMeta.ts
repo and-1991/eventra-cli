@@ -3,6 +3,8 @@ import { execFileSync } from "child_process";
 import type { EventraConfig } from "../types";
 import type { DynamicOccurrence } from "../analysis/shared/dynamicOccurrence";
 import { scanProject } from "./projectScanner";
+import { describeProblems, hasStrictProblems, type ScanProblems } from "./skipped";
+import { normalizeDynamicEvents } from "../analysis/sdk/eventraSdk";
 
 const MAX_BRANCH_LENGTH = 200;
 
@@ -42,8 +44,9 @@ export function isPullRequestBuild(env: NodeJS.ProcessEnv = process.env): boolea
 export interface CatalogMeta {
   /**
    * True only when the list it sends is a full, trustworthy snapshot of the
-   * code: the scan skipped nothing and hit no error, and eventra.json (the
-   * list being sent) matches what the scan just found. The server marks names
+   * code: the scan would pass `check --strict` (nothing skipped, no syntax error,
+   * no rejected name, no unresolved dynamic name unless `dynamicEvents` is declared)
+   * and eventra.json (the list being sent) matches what the scan just found. The server marks names
    * missing from a complete snapshot as removed, so anything doubtful is false
    * (including any pull / merge request build, which sees proposed code).
    */
@@ -51,6 +54,8 @@ export interface CatalogMeta {
   /** Event-name call sites that could not be resolved to any string. Omitted when the scan failed. */
   readonly dynamicCount?: number;
   readonly branch?: string;
+  /** Why the snapshot is not complete, one phrase each; empty when it is. */
+  readonly reasons?: readonly string[];
 }
 
 /** Best-effort current branch. Never throws; returns undefined when unknown. */
@@ -102,21 +107,30 @@ export async function collectCatalogMeta(config: EventraConfig): Promise<Catalog
   const withBranch = (meta: CatalogMeta): CatalogMeta => (branch ? { ...meta, branch } : meta);
 
   try {
-    const { engine, skipped, unread, partial, ignored, syntaxErrors, files } = await scanProject(config);
+    const { engine, plugins, skipped, unread, partial, ignored, syntaxErrors, files } = await scanProject(config);
     const scanned = engine.getAllEvents();
-    const dynamicCount = countUnresolved(engine.getAllDynamicOccurrences());
-    const complete =
-      // every kind of file the scan could not fully read makes the list incomplete, or the server would take
-      // the events that were in them for removed ones
-      skipped.length === 0 &&
-      unread.length === 0 &&
-      partial.length === 0 &&
-      ignored.length === 0 &&
-      syntaxErrors.length === 0 &&
-      files.length > 0 &&
-      !isPullRequestBuild() && sameSet(config.events ?? [], scanned);
-    return withBranch({ complete, dynamicCount });
+    const dynamic = engine.getAllDynamicOccurrences();
+    const dynamicCount = countUnresolved(dynamic);
+    // the same problems `check --strict` fails on (rejected names, unresolved dynamic names without
+    // `dynamicEvents`, every kind of file the scan could not fully read): a snapshot that a strict check would
+    // not call clean is never complete, or the server would take the events behind them for removed ones
+    const problems: ScanProblems = {
+      skipped,
+      ignored,
+      syntaxErrors,
+      rejected: plugins.attributeToSources(engine.getAllRejectedNames()),
+      dynamic,
+      unread,
+      partial,
+      nothingScanned: files.length === 0,
+      dynamicDeclared: normalizeDynamicEvents(config.dynamicEvents).length > 0,
+    };
+    const reasons = describeProblems(problems);
+    if (isPullRequestBuild()) reasons.push("a pull request build");
+    if (!sameSet(config.events ?? [], scanned)) reasons.push("eventra.json is out of date (run 'eventra sync')");
+    const complete = !hasStrictProblems(problems) && reasons.length === 0;
+    return withBranch({ complete, dynamicCount, reasons });
   } catch {
-    return withBranch({ complete: false });
+    return withBranch({ complete: false, reasons: ["the scan failed"] });
   }
 }

@@ -60,7 +60,7 @@ describe("EventraEngine: declared dynamicEvents", () => {
           sdk.track(name);
         `,
       });
-      await engine.runFullAnalysis(files, { ...CONFIG, dynamicEvents: ["declared.b", "declared.a", "bad\tname"] });
+      await engine.runFullAnalysis(files, { ...CONFIG, dynamicEvents: ["declared.b", "declared.a", " \n "] });
       expect(engine.getAllEvents()).toEqual(["declared.a", "declared.b", "read.from.code"]);
       expect(engine.getAllDynamicOccurrences()).toHaveLength(1);
     } finally {

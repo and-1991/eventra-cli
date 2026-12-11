@@ -66,15 +66,15 @@ describe("normalizeEventName", () => {
     expect(normalizeEventName("a@b#c+d,e")).toBe("a@b#c+d,e");
   });
 
-  it("rejects emoji, control characters and other junk instead of guessing", () => {
-    expect(normalizeEventName("user signup!")).toBeNull();
-    expect(normalizeEventName("is it ok?")).toBeNull();
-    expect(normalizeEventName("emoji🎉event")).toBeNull();
-    expect(normalizeEventName("a=b;c")).toBeNull();
+  it("keeps what the SDK sends and removes what the SDK and the server remove", () => {
+    expect(normalizeEventName("user signup!")).toBe("user signup!");
+    expect(normalizeEventName("is it ok?")).toBe("is it ok?");
+    expect(normalizeEventName("emoji🎉event")).toBe("emoji🎉event");
+    expect(normalizeEventName("a=b;c")).toBe("a=b;c");
+    expect(normalizeEventName("tab\tseparated")).toBe("tab\tseparated");
     expect(normalizeEventName("\ud83d")).toBeNull();
-    expect(normalizeEventName("tab\tseparated")).toBeNull();
-    expect(normalizeEventName("line\nbreak")).toBeNull();
-    expect(normalizeEventName("a\u0000b")).toBeNull();
+    expect(normalizeEventName("line\nbreak")).toBe("linebreak");
+    expect(normalizeEventName("a\u0000b")).toBe("ab");
   });
 
   it("accepts a leading $, as PostHog names its own events", () => {
@@ -118,7 +118,7 @@ describe("isValidEventName", () => {
 
   it("returns false for an invalid event name", () => {
     expect(isValidEventName("")).toBe(false);
-    expect(isValidEventName("has\tTab")).toBe(false);
+    expect(isValidEventName("\r\n")).toBe(false);
     expect(isValidEventName("   ")).toBe(false);
   });
 });

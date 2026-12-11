@@ -2,7 +2,7 @@ import chalk from "chalk";
 import inquirer from "inquirer";
 
 import {describeConfigProblem, getLegacyTrustedEndpoint, getTrustedEndpoint, loadConfig, resolveApiKey, saveLocalApiKey, trustEndpoint, warnInlineApiKey} from "../config/config";
-import { collectCatalogMeta } from "../core/catalogMeta";
+import { collectCatalogMeta, type CatalogMeta } from "../core/catalogMeta";
 import { printable } from "../core/skipped";
 import pkg from "../../package.json";
 
@@ -226,12 +226,19 @@ export async function send(opts: { trustEndpoint?: boolean } = {}) {
       console.log(chalk.green("API key saved to eventra.local.json (added to .gitignore)"));
     }
   }
-  // no events
+  // An empty list is sent only as a complete snapshot (a clean scan of at least one file that agrees with
+  // eventra.json): that is the code with its last event removed, and the server marks the old names removed.
+  // Anything else empty is a missing sync or a scan that went wrong, and must not reach the server.
+  let meta: CatalogMeta | undefined;
   if (!config.events?.length) {
-    console.error(chalk.yellow("No events found. Run 'eventra sync'"));
-    process.exitCode = 1;
-    return;
+    meta = await collectCatalogMeta(config);
+    if (!meta.complete) {
+      console.error(chalk.yellow("No events found. Run 'eventra sync'"));
+      process.exitCode = 1;
+      return;
+    }
   }
+  const events = config.events ?? [];
   if (!apiKey) {
     console.error(chalk.red("API key required"));
     process.exitCode = 1;
@@ -258,22 +265,22 @@ export async function send(opts: { trustEndpoint?: boolean } = {}) {
     );
   }
   console.log("");
-  console.log(chalk.blue(`Sending ${config.events.length} events...`));
+  console.log(chalk.blue(events.length > 0 ? `Sending ${events.length} events...` : "Sending an empty snapshot: the code has no events left..."));
 
   // Tells the server whether this list is a full snapshot of the code (so names
   // missing from it can be marked as removed) and how many event names could
   // not be resolved. Older servers ignore the extra fields.
-  const meta = await collectCatalogMeta(config);
+  meta ??= await collectCatalogMeta(config);
   if (!meta.complete) {
     console.log(
       chalk.gray(
-        "Catalog snapshot marked incomplete (files were skipped, the scan failed, or eventra.json is out of date: run 'eventra sync')",
+        `Catalog snapshot marked incomplete, so no event is marked removed: ${printable((meta.reasons ?? []).join(", ") || "the scan was not clean")}. Run 'eventra check --strict' for the details.`,
       ),
     );
   }
 
   const legacyBody = {
-    events: config.events,
+    events,
     cli: {
       name: "@eventra_dev/eventra-cli",
       version: CLI_VERSION,
@@ -404,5 +411,5 @@ export async function send(opts: { trustEndpoint?: boolean } = {}) {
     console.log(chalk.gray("They will appear in dashboard shortly"));
   }
   console.log("");
-  console.log(chalk.gray(`Sent ${config.events.length} events`));
+  console.log(chalk.gray(`Sent ${events.length} events`));
 }

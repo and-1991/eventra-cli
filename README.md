@@ -257,13 +257,13 @@ The [name rules](#event-name-rules-aligned-with-sdk) below apply to these events
 
 | Rule | Limit |
 |------|--------|
-| Max length | **64 characters** (same as SDK): a longer name is cut to 64, as `track()` does, so the catalog holds what is sent |
-| Characters | Letters of any language (`Заказ оформлен`, `购买完成`), digits, the space, and `$ : _ . / - [ ] ( ) # @ + & , '` (so `App: User Sign Up`, `$pageview`, `[Amplitude] Page Viewed` and `User's Profile Viewed` work). Emoji, tabs, newlines, `!`, `?` and everything else are rejected |
+| Max length | **64 characters** (same as SDK): a longer name is cut to 64, as `track()` does (never in the middle of an emoji), so the catalog holds what is sent |
+| Characters | The SDK's own rule: NUL, line breaks and half of a surrogate pair are removed (the SDK and the server remove them too), the rest is trimmed. Any other character is kept, emoji, `!`, `?` and tabs included, so `track("Launch! 🚀")` is listed as `Launch! 🚀` |
 | Position | First argument of `.track(name, options?)` |
 
 The second argument (`userId`, `properties`) is **not** used as the event name.
 
-A literal name that is empty or has any other character is not added to `events` and is not a dynamic occurrence. After the scan the CLI lists each one in a note, with its file, line and the reason, so a missing event is not a mystery. `--strict` fails on them (see [`eventra sync`](#eventra-sync)).
+Only a literal name that is empty after that cleaning (the SDK drops such an event) is not added to `events`; it is not a dynamic occurrence either. Before 2.8.0 the CLI accepted fewer characters than the SDK sends, so an event such as `Launch! 🚀` reached the dashboard without being in the catalog. After the scan the CLI lists each one in a note, with its file, line and the reason, so a missing event is not a mystery. `--strict` fails on them (see [`eventra sync`](#eventra-sync)).
 
 ---
 
@@ -351,7 +351,7 @@ Writes scan results into `eventra.json`.
 
 ### `eventra watch`
 
-Incremental scan with the same rules as `sync` (component files no plugin reads are reported, and the events already known are kept). A component is also rescanned when a file it was built from changes (a template's paired `.ts`, a `<script src>`). It needs Node 20.19+ or 22.12+: on an older Node it says so, while `sync`, `check` and `send` keep working. Symbolic links to folders are not followed (here and in `sync`): scan the real folder. A symbolic link to a file is scanned. A syntax error that an edit brings in, and a new component file that no plugin reads, are reported while it runs.
+Incremental scan with the same rules as `sync` (component files no plugin reads are reported, and the events already known are kept). A component is also rescanned when a file it was built from changes (a template's paired `.ts`, a `<script src>`). It needs Node 20.19+, the CLI's own minimum. Symbolic links to folders are not followed (here and in `sync`): scan the real folder. A symbolic link to a file is scanned. A syntax error that an edit brings in, and a new component file that no plugin reads, are reported while it runs.
 
 ### `eventra send`
 
@@ -381,7 +381,7 @@ This records the approval for this project folder in your user settings, outside
 
 **Catalog snapshot.** Besides the event list, `send` scans the project once more and tells the server how trustworthy that list is, so the dashboard can compare what is in your code with what actually arrived. It adds four optional fields to the request: `complete`, `dynamicCount`, `branch` and `cliVersion`.
 
-- `complete` is `true` only when the scan skipped no file, hit no error, found no file over the size limit or with a syntax error, read no fewer files than it should (`.vue`, `.svelte` or `.astro` files with no plugin, or a `sync.include` that matched nothing), and `eventra.json` matches what the scan just found. The server marks names that are missing from a complete snapshot as removed from code, so anything doubtful is `false` (a file that could not be parsed, a failed scan, or an `eventra.json` that is out of date: run `eventra sync` first). A request that is not complete never removes anything.
+- `complete` is `true` only when the scan would pass `eventra check --strict` and `eventra.json` matches what the scan just found: no skipped file, no error, no file over the size limit or with a syntax error, no fewer files read than it should (`.vue`, `.svelte` or `.astro` files with no plugin, or a `sync.include` that matched nothing), no empty event name, and no dynamic name that could not be resolved (unless `dynamicEvents` is declared). When it is `false`, `send` says why in one line. The server marks names that are missing from a complete snapshot as removed from code, so anything doubtful is `false` (a file that could not be parsed, a failed scan, or an `eventra.json` that is out of date: run `eventra sync` first). A request that is not complete never removes anything. When the code has no event left, `send` sends an empty list only as a complete snapshot, and the server then marks every name removed; an empty `eventra.json` with a scan that is not clean (or that matched no file) still stops with `No events found` and exit code `1`.
 - `dynamicCount` is the number of event-name call sites that could not be resolved to any string (for example `track(name)` with an unknown `name`). The dashboard uses it to warn that such names may show up as unexpected events.
 - `branch` is the current branch, read from the usual CI variables (`GITHUB_REF_NAME`, `CI_COMMIT_REF_NAME`, `BRANCH_NAME`, `BITBUCKET_BRANCH`, `CIRCLE_BRANCH`, `BUILDKITE_BRANCH`, `VERCEL_GIT_COMMIT_REF`) and otherwise from `git`; it is left out when unknown (for example a detached checkout with no CI variable). `cliVersion` is the CLI version.
 
@@ -498,7 +498,7 @@ The plugin:
 - finds an input of any name (`@Input()`, `input()`) that a component sends to a tracking call, at every template that uses the component by its selector (a child with an inline `template:` included); NgModule-only children and `inputs: []` are not followed (see [Props and inputs of any name](#props-and-inputs-of-any-name))
 - use `[attr.event]="expr"`, not `[event]="expr"`, for a dynamic binding on a plain HTML element (the plugin tells the CLI when it sees `[event]` on a native tag, and `sync`/`check` print a note "Notes from plugins"; it never changes the exit code) - `[event]` is a property binding that Angular's real compiler rejects (`NG8002`) unless the element is a component that actually declares `@Input() event`; both forms are detected identically by the plugin, only `[attr.event]` is guaranteed to compile
 
-`sync.include` does **not** need `**/*.html` manually. A component with an inline `template: "..."` (a string or a backtick string with no `${}`) is read from its `.ts` file the same way: the template's calls are added to the component class in that file, so the file keeps its own line numbers. The `.ts` file has to be matched by `sync.include`, as it always was; the plugin does not widen the scan. Requires Node `^20.19.0 || ^22.12.0 || >=24.0.0` (higher than the other plugins' `>=18` floor - `@angular/compiler`'s own requirement); on an older Node the plugin stops with a message saying so and `eventra init` does not add it. A file may declare several components (each inline template is read against its own class), and `Component` imported under another name (`import { Component as Cmp }`) is recognised. See [`@eventra_dev/cli-plugin-angular`](https://www.npmjs.com/package/@eventra_dev/cli-plugin-angular) for details.
+`sync.include` does **not** need `**/*.html` manually. A component with an inline `template: "..."` (a string or a backtick string with no `${}`) is read from its `.ts` file the same way: the template's calls are added to the component class in that file, so the file keeps its own line numbers. The `.ts` file has to be matched by `sync.include`, as it always was; the plugin does not widen the scan. Requires Node `^20.19.0 || ^22.12.0 || >=24.0.0` (`@angular/compiler`'s own requirement; the CLI itself needs Node 20.19+); on an older Node the plugin stops with a message saying so and `eventra init` does not add it. A file may declare several components (each inline template is read against its own class), and `Component` imported under another name (`import { Component as Cmp }`) is recognised. See [`@eventra_dev/cli-plugin-angular`](https://www.npmjs.com/package/@eventra_dev/cli-plugin-angular) for details.
 
 ### Before publishing / local development
 
@@ -586,7 +586,7 @@ Scan time and memory grow with the project: a repository of several thousand fil
 
 ## Requirements
 
-- Node.js 18+ (`eventra watch` needs Node.js 20.19+, which its file-watching dependency requires; `init`, `sync`, `check` and `send` run on 18)
+- Node.js 20.19+ (`engines`: `>=20.19.0`, what its file-watching dependency requires). Node 18 and 20 are past their end of life; Node 22 or 24 LTS is recommended, also in CI
 - TypeScript/JavaScript source using `@eventra_dev/eventra-sdk`
 
 ---
@@ -674,7 +674,7 @@ pnpm --filter @eventra_dev/eventra-cli test:unit  # vitest only
 pnpm --filter @eventra_dev/eventra-cli test:e2e   # fixtures + check exit codes
 ```
 
-> **Node version note:** the CLI itself supports Node 18+ (see `engines`), but `vitest@4` depends on `node:util`'s `styleText`, which requires Node **≥ 20.12** - running the test suite on an older Node 20.x patch (or Node 18) fails to start. CI runs the matrix on Node 20 and 22; locally, use Node 20.19 or newer (20.x or 22.x).
+> **Node version note:** the CLI needs Node 20.19+ (see `engines`), and so does its test suite. CI runs the matrix on Node 20, 22 and 24; locally, use Node 22 or 24.
 
 ---
 

@@ -725,6 +725,37 @@ describe("send() - catalog fields", () => {
     expect(body.dynamicCount).toBe(0);
   });
 
+  it("sends an empty complete snapshot when a clean scan finds no event left in the code", async () => {
+    await fs.writeFile(path.join(tmp, "app.ts"), "export const nothing = 1;\n");
+    await saveConfig(normalizeConfig({ ...(await fs.readJSON(path.join(tmp, CONFIG_NAME))), events: [] }));
+    await send();
+    const body = sentBody();
+    expect(body.events).toEqual([]);
+    expect(body.complete).toBe(true);
+    expect(process.exitCode).toBe(0);
+  });
+
+  it("does not send an empty list when the scan is not clean", async () => {
+    await fs.writeFile(path.join(tmp, "app.ts"), "export const broken = (;\n");
+    await saveConfig(normalizeConfig({ ...(await fs.readJSON(path.join(tmp, CONFIG_NAME))), events: [] }));
+    await send();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("marks the snapshot incomplete when check --strict would fail on an unresolved dynamic name", async () => {
+    await fs.writeFile(
+      path.join(tmp, "app.ts"),
+      'import { Eventra } from "@eventra_dev/eventra-sdk";\nconst sdk = new Eventra({ apiKey: "k" });\nsdk.track("a");\nsdk.track(String(Date.now()));\n',
+    );
+    await send();
+    const body = sentBody();
+    expect(body.complete).toBe(false);
+    expect(body.dynamicCount).toBe(1);
+    const printed = (console.log as unknown as ReturnType<typeof vi.fn>).mock.calls.flat().join("\n");
+    expect(printed).toContain("1 dynamic event name");
+  });
+
   it("sends complete: false and no dynamicCount when the scan itself fails", async () => {
     // an unreadable tsconfig makes the compiler context throw
     await fs.writeFile(path.join(tmp, "tsconfig.json"), "{ not json");

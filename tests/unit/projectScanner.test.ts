@@ -169,13 +169,13 @@ describe("scanProject: syntax errors and rejected names", () => {
   });
 
   it("reports nothing for a project without syntax errors, and names that cannot be accepted by the engine", async () => {
-    write("src/ok.ts", `${SDK_IMPORT}t.track("fine.one");\nt.track("not\\tfine");\n`);
+    write("src/ok.ts", `${SDK_IMPORT}t.track("fine.one");\nt.track("  ");\n`);
 
     const { engine, syntaxErrors } = await scanProject(config());
 
     expect(syntaxErrors).toEqual([]);
     expect(engine.getAllEvents()).toEqual(["fine.one"]);
-    expect(engine.getAllRejectedNames().map((r) => r.name)).toEqual(["not\tfine"]);
+    expect(engine.getAllRejectedNames().map((r) => r.name)).toEqual(["  "]);
   });
 });
 

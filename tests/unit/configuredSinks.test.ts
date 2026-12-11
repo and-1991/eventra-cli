@@ -462,7 +462,7 @@ describe("sinks: names with spaces and colons", () => {
     expect(events.sort()).toEqual(["JSX Event: Click Me", "SDK Direct: Sign Up"]);
   });
 
-  it("keeps `$` names and drops names with other characters outside the allowed set", async () => {
+  it("keeps every name the SDK would send, `$`, `!` and tabs included", async () => {
     const { events } = await scan(POSTHOG, {
       "a.ts": `
         import posthog from "posthog-js";
@@ -474,8 +474,8 @@ describe("sinks: names with spaces and colons", () => {
     });
     expect(events).toContain("Ok Name");
     expect(events).toContain("$pageview");
-    expect(events).not.toContain("Bang!");
-    expect(events.some((e) => e.includes("\t"))).toBe(false);
+    expect(events).toContain("Bang!");
+    expect(events).toContain("tab\there");
   });
 
   it("cuts a spaced name longer than 64 characters, as the SDK does", async () => {

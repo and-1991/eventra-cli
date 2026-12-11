@@ -11,43 +11,46 @@ export function isEventraSdkModuleSpecifier(specifier: string): boolean {
 }
 
 /**
- * What a real event name is made of: letters, marks and digits of any language (`Заказ оформлен`, `购买完成`),
- * the plain space, and the punctuation names actually use: `$ : _ . / -` (`App: User Sign Up`, PostHog's
- * `$pageview`), brackets and parentheses (Amplitude's `[Amplitude] Page Viewed`, `Checkout (v2)`), and
- * `# @ + & , '` (`Save & Continue`, `User's Profile Viewed`). The SDK and the API accept any text; the CLI stays
- * stricter so that a name read out of code is a clean identifier: emoji, control characters (tabs, newlines),
- * `!`, `?` and the rest are rejected and listed, not guessed at.
+ * The name contract is the SDK's: whatever `track()` would send is an event name here too, so the code, the
+ * catalog and the request never disagree. Like the SDK (`normalizeEventName` in packages/sdk/src/client.ts), NUL,
+ * CR, LF and half of a surrogate pair are removed (the server removes them too), the rest is trimmed and cut to 64
+ * characters without splitting a character outside the basic plane, and trimmed again at the end. Any other
+ * character (emoji, `!`, `?`, a tab) is kept, as the SDK keeps it. Only a name left empty is rejected: the SDK
+ * drops that event.
  */
-const EVENT_NAME_PATTERN = /^[\p{L}\p{M}\p{N}$:_./ \-[\]()#@+&,']+$/u;
+function stripUnsafeForName(value: string): string {
+  let out = "";
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code === 0 || code === 0x0a || code === 0x0d) continue;
+    if (code >= 0xd800 && code <= 0xdbff) {
+      const next = value.charCodeAt(i + 1);
+      if (next >= 0xdc00 && next <= 0xdfff) {
+        out += value[i] + value[i + 1];
+        i++;
+      }
+      continue;
+    }
+    if (code >= 0xdc00 && code <= 0xdfff) continue;
+    out += value[i];
+  }
+  return out;
+}
 
-/** The reason shown for a name with other characters. */
-export const REJECTED_CHARACTERS_REASON = "the name has characters other than letters, digits and $ : _ . / - [ ] ( ) # @ + & , ' and space";
+function cut(value: string, max: number): string {
+  if (value.length <= max) return value;
+  const high = value.charCodeAt(max - 1);
+  return value.slice(0, high >= 0xd800 && high <= 0xdbff ? max - 1 : max);
+}
 
-// half of a surrogate pair (a character outside the basic plane cut in the middle by the 64 limit): the server drops
-// these from a name, because a database text column cannot hold them
-const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-
-/**
- * The name the SDK would send and the server would store: trimmed, cut to 64 characters exactly as `track()`
- * does (which can split a character outside the basic plane in two), and without a lone surrogate, as the
- * server's own cleaning leaves it, so a longer name is the same event in the catalog as it is at runtime.
- */
+/** The name the SDK would send and the server would store. */
 function stored(value: string): string {
-  const trimmed = value.trim();
-  const cut = trimmed.length > MAX_EVENT_NAME_LENGTH ? trimmed.slice(0, MAX_EVENT_NAME_LENGTH) : trimmed;
-  return cut.replace(LONE_SURROGATE, "").trim();
+  return cut(stripUnsafeForName(value).trim(), MAX_EVENT_NAME_LENGTH).trimEnd();
 }
 
 /** Why `value` cannot be an event name, or null when it can. The reason is shown to the user. */
 export function eventNameRejection(value: string): string | null {
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return "the name is empty";
-  }
-  if (!EVENT_NAME_PATTERN.test(trimmed)) {
-    return REJECTED_CHARACTERS_REASON;
-  }
-  return null;
+  return stripUnsafeForName(value).trim() ? null : "the name is empty";
 }
 
 /** The name as the catalog will hold it. Null when it cannot be a name at all. */

@@ -55,8 +55,11 @@ const fixtures: Array<{
       "Wrapped: Via Helper",
       "Server Side: Envelope Sent",
       "$pageview",
+      // every name the SDK would send is a catalog name too
+      "Bad\tName",
+      "Launch! 🚀",
     ],
-    mustNotInclude: ["distinct-user-1", "Bad\tName", "Launch! 🚀", "Camera: Photo Taken"],
+    mustNotInclude: ["distinct-user-1", "Camera: Photo Taken"],
   },
   {
     name: "frontend/react",
