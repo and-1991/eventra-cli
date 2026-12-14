@@ -107,7 +107,7 @@ export function reportSyntaxErrors(files: readonly SkippedFile[], cwd: string = 
 /** What plugins said about files that is not an error: a hint, not a failure, so it never changes an exit code. */
 export function formatPluginNotes(notes: readonly SkippedFile[], cwd: string): string[] {
   if (notes.length === 0) return [];
-  const lines = [`Notes from plugins on ${notes.length} file${notes.length === 1 ? "" : "s"}:`];
+  const lines = [`Notes on ${notes.length} file${notes.length === 1 ? "" : "s"}:`];
   for (const { file, reason } of notes) {
     lines.push(`  ${relativeTo(cwd, file)}: ${printable(reason)}`);
   }
@@ -235,6 +235,23 @@ export function describeProblems(problems: ScanProblems): string[] {
   if (!problems.dynamicDeclared) add(unresolvedDynamic(problems).length, "dynamic event name", "dynamic event names");
   add(problems.ignored.length, "file over the size limit", "files over the size limit");
   return phrases;
+}
+
+/**
+ * The dynamic names `--strict` lets through because `dynamicEvents` is set, as one line, or null. Declaring the
+ * list accepts every dynamic name, also one the list does not cover: this says how many were accepted that way.
+ */
+export function formatAcceptedDynamic(problems: ScanProblems): string | null {
+  if (!problems.dynamicDeclared) return null;
+  const accepted = unresolvedDynamic(problems).length;
+  if (accepted === 0) return null;
+  return `${plural(accepted, "dynamic event name")} with no known value ${accepted === 1 ? "is" : "are"} accepted because "dynamicEvents" is set (--strict does not fail on ${accepted === 1 ? "it" : "them"}): check that the list covers what ${accepted === 1 ? "it" : "they"} can produce.`;
+}
+
+/** Prints the line of formatAcceptedDynamic (stderr), when there is one. */
+export function reportAcceptedDynamic(problems: ScanProblems): void {
+  const line = formatAcceptedDynamic(problems);
+  if (line) console.error(chalk.gray(line));
 }
 
 /**

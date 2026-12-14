@@ -107,6 +107,16 @@ function resolveConstantObjectNode(rawNode: ts.Expression, checker: ts.TypeCheck
     if (!propertyName) {
       return null;
     }
+    // `Ev.OBJ` with `import * as Ev` or `namespace Ev {}`: the constant object the module exports under that name
+    const member = namespaceMember(node, node.expression, checker, exportCache);
+    if (member) {
+      for (const declaration of member.getDeclarations() ?? []) {
+        if (ts.isVariableDeclaration(declaration) && declaration.initializer && isConstDeclaration(declaration)) {
+          return resolveConstantObjectNode(declaration.initializer, checker, exportCache, hops + 1);
+        }
+      }
+      return null;
+    }
     const holder = resolveConstantObjectNode(node.expression, checker, exportCache, hops + 1);
     const value = holder ? objectPropertyValue(holder, propertyName, checker) : null;
     return value ? resolveConstantObjectNode(value, checker, exportCache, hops + 1) : null;

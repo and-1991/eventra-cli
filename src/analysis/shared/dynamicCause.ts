@@ -59,11 +59,14 @@ function isInlineCallbackParameter(declaration: ts.Declaration): boolean {
  * is not a rest (`function track([event])`). Only the names of a rest parameter's own tuple (`...[event, props]`)
  * are followed, so for these nothing reads what the callers pass.
  */
-function isUnfollowableArrayBinding(declaration: ts.Declaration): boolean {
+function isUnfollowableArrayBinding(declaration: ts.Declaration, readByIndex: boolean): boolean {
   let node: ts.Node = declaration;
   while (ts.isBindingElement(node)) {
     const pattern: ts.Node = node.parent;
-    if (ts.isArrayBindingPattern(pattern) && node.dotDotDotToken) return true;
+    // `...[first, ...rest]` read as `rest[1]`: the rest of a rest parameter's own tuple is the arguments from its place
+    // on, which the scan follows like `args[1]` (CLI 2.9.0)
+    const restOfRestTuple = node === declaration && readByIndex && ts.isIdentifier(node.name) && ts.isParameter(pattern.parent) && pattern.parent.dotDotDotToken !== undefined;
+    if (ts.isArrayBindingPattern(pattern) && node.dotDotDotToken && !restOfRestTuple) return true;
     node = pattern.parent;
   }
   return false;
@@ -149,12 +152,20 @@ export function classifyDynamic(expression: ts.Expression, checker: ts.TypeCheck
       return origin;
     }
   }
-  const declarations = checker.getSymbolAtLocation(root)?.getDeclarations() ?? [];
+  // `{ event }` written as a shorthand: the name stands for the variable, not for the object's property
+  const shorthand = ts.isShorthandPropertyAssignment(root.parent) && root.parent.name === root ? checker.getShorthandAssignmentValueSymbol(root.parent) : undefined;
+  const declarations = (shorthand ?? checker.getSymbolAtLocation(root))?.getDeclarations() ?? [];
+  // `rest[1]`, also `rest[1].event`: the access made on the name itself is a numeric index
+  let access: ts.Expression = expr;
+  while ((ts.isPropertyAccessExpression(access) || ts.isElementAccessExpression(access)) && unwrapExpression(access.expression) !== root) {
+    access = unwrapExpression(access.expression);
+  }
+  const readByIndex = ts.isElementAccessExpression(access) && unwrapExpression(access.expression) === root && ts.isNumericLiteral(access.argumentExpression);
   if (declarations.some((declaration) => ts.isParameter(declaration) || isParameterBinding(declaration))) {
     // not a wrapper: nothing calls this function with a value the scan could read, so the name stays unknown
     if (declarations.some(isInlineCallbackParameter)) return unresolved("callback");
     // an array pattern the scan does not follow: the function is not read as a wrapper, so its callers are not checked
-    if (declarations.some(isUnfollowableArrayBinding)) return unresolved("pattern");
+    if (declarations.some((declaration) => isUnfollowableArrayBinding(declaration, readByIndex))) return unresolved("pattern");
     return WRAPPER;
   }
   // `const name = process.env.X` / `const { a } = props`: the answer is in what the constant is set from

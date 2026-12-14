@@ -1,4 +1,5 @@
 import path from "path";
+import ts from "typescript";
 
 import type {
   DynamicEventReporter,
@@ -47,13 +48,55 @@ function templateRegionsOf(content: string): TemplateRegion[] {
 const inRegion = (regions: readonly TemplateRegion[] | undefined, line: number): boolean =>
   regions !== undefined && regions.some((region) => line >= region.from && line <= region.to);
 
+// the Angular plugin writes a pipe (`name | uppercase`) as `__eventra_angular_pipe__("uppercase", this.name)`
+const ANGULAR_PIPE = "__eventra_angular_pipe__";
+
+/**
+ * `__eventra_angular_pipe__("slice", name, 0, 3)` back to `name | slice:0:3`, as the template writes it. A pipe
+ * inside a larger expression keeps the parentheses Angular needs there. Text that does not parse (cut with an
+ * ellipsis) is left as it is.
+ */
+function angularPipesAsWritten(expression: string): string {
+  // a call text cut at its length limit ends with an ellipsis and is not a whole expression
+  if (!expression.includes(ANGULAR_PIPE) || expression.endsWith("…")) return expression;
+  const source = ts.createSourceFile("pipe.ts", `(${expression});`, ts.ScriptTarget.Latest, true);
+  const statement = source.statements.length === 1 ? source.statements[0] : undefined;
+  if (!statement || !ts.isExpressionStatement(statement) || !ts.isParenthesizedExpression(statement.expression)) return expression;
+  const text = source.text;
+  const isPipe = (node: ts.Node): node is ts.CallExpression =>
+    ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === ANGULAR_PIPE && node.arguments.length >= 2 && ts.isStringLiteral(node.arguments[0]!);
+  // the node's text with every pipe call below it written back
+  const write = (node: ts.Node): string => {
+    if (isPipe(node)) {
+      const [name, value, ...args] = node.arguments;
+      // a pipe as an argument of another needs its parentheses back: `x | slice:(n | abs)`
+      return `${write(value!)} | ${(name as ts.StringLiteral).text}${args.map((arg) => `:${isPipe(arg) ? `(${write(arg)})` : write(arg)}`).join("")}`;
+    }
+    let out = "";
+    let at = node.getStart(source);
+    const visit = (child: ts.Node): void => {
+      if (isPipe(child)) {
+        const parenthesized = ts.isParenthesizedExpression(child.parent);
+        out += text.slice(at, child.getStart(source)) + (parenthesized ? write(child) : `(${write(child)})`);
+        at = child.getEnd();
+      } else {
+        ts.forEachChild(child, visit);
+      }
+    };
+    ts.forEachChild(node, visit);
+    return out + text.slice(at, node.getEnd());
+  };
+  return write(statement.expression.expression);
+}
+
 // `__eventra_x_template_event__(expr)` (callText may be cut with an ellipsis)
 function templateExpression(occurrence: DynamicOccurrence): string {
   // no "(" gives indexOf -1, so slice(0) keeps the whole text
   const afterOpen = occurrence.callText.slice(occurrence.callText.indexOf("(") + 1);
   const expression = afterOpen.endsWith(")") ? afterOpen.slice(0, -1) : afterOpen;
+  if (!occurrence.calleeText.includes("_angular_")) return expression;
   // Angular qualifies a bare name with `this.` (also inside an interpolated attribute); the template never writes it
-  return occurrence.calleeText.includes("_angular_") ? expression.replace(/(?<![\w$.])this\./g, "") : expression;
+  return angularPipesAsWritten(expression.replace(/(?<![\w$.])this\./g, ""));
 }
 
 export class PluginRegistry {

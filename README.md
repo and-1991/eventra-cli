@@ -8,7 +8,7 @@
   <a href="https://www.npmjs.com/package/@eventra_dev/eventra-cli"><img alt="npm version" src="https://img.shields.io/npm/v/@eventra_dev/eventra-cli.svg?style=flat-square&color=blue"></a>
   <a href="https://www.npmjs.com/package/@eventra_dev/eventra-cli"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@eventra_dev/eventra-cli.svg?style=flat-square&color=blue"></a>
   <a href="https://github.com/and-1991/eventra-cli/actions/workflows/test.yml"><img alt="tests" src="https://img.shields.io/github/actions/workflow/status/and-1991/eventra-cli/test.yml?branch=main&label=tests&style=flat-square&logo=vitest&logoColor=white"></a>
-  <img alt="unit tests" src="https://img.shields.io/badge/unit-1584%20passing-brightgreen?style=flat-square&logo=vitest&logoColor=white">
+  <img alt="unit tests" src="https://img.shields.io/badge/unit-1655%20passing-brightgreen?style=flat-square&logo=vitest&logoColor=white">
   <img alt="e2e fixtures" src="https://img.shields.io/badge/e2e-14%20fixtures-brightgreen?style=flat-square">
   <img alt="coverage" src="https://img.shields.io/badge/coverage-100%25%20(unit)-brightgreen?style=flat-square&logo=vitest&logoColor=white">
   <img alt="node" src="https://img.shields.io/node/v/@eventra_dev/eventra-cli?style=flat-square&color=darkgreen&logo=node.js&logoColor=white">
@@ -24,7 +24,7 @@ Eventra CLI statically discovers analytics events from [**@eventra_dev/eventra-s
 
 The CLI scans TypeScript and JavaScript with the TypeScript compiler API and extracts **only** calls to `Eventra.prototype.track()` on instances of `Eventra` imported from `@eventra_dev/eventra-sdk`. A class of your own that is also called `Eventra` is not the SDK, and its `track()` calls are not counted.
 
-It does **not** detect generic `track()`, Segment, Google Analytics, or other libraries out of the box - but you can opt in to a third-party library with [`sinks`](#third-party-analytics-sinks) (PostHog, Segment, Amplitude, OpenPanel and Google Analytics 4 have built-in presets). Framework files (e.g. `.vue`, `.svelte`, `.astro`, Angular's `.html` templates) require an optional [plugin](#plugins).
+It does **not** detect generic `track()`, Segment, Google Analytics, or other libraries out of the box - but you can opt in to a third-party library with [`sinks`](#third-party-analytics-sinks) (PostHog, Segment, Amplitude, OpenPanel, Google Analytics 4, Mixpanel and RudderStack have built-in presets). Framework files (e.g. `.vue`, `.svelte`, `.astro`, Angular's `.html` templates) require an optional [plugin](#plugins).
 
 ---
 
@@ -93,7 +93,7 @@ function trackFeature(name: string) {
 trackFeature("purchase");
 ```
 
-The event name can also come from a property on the wrapper's parameter - plain access, optional chaining, element access, or destructuring (including aliased and nested, an array pattern, `function track([event, props])`, a rest tuple, `function track(...[event, props])`, and an index of a rest parameter, `function track(...args) { sdk.track(args[0]) }`):
+The event name can also come from a property on the wrapper's parameter - plain access, optional chaining, element access, or destructuring (including aliased and nested, an array pattern, `function track([event, props])`, a rest tuple, `function track(...[event, props])`, an index of a rest parameter, `function track(...args) { sdk.track(args[0]) }`, and an index of the rest inside a rest tuple, `function track(...[first, ...rest]) { sdk.track(rest[0]) }`, which is the argument after `first`):
 
 ```ts
 function trackWrapper(payload: { event: string }) {
@@ -192,7 +192,7 @@ tracker.track(flag ? "path.a" : "path.b");
 
 A template whose every part has one known value (`const type = "signup"`) is that one name, `feature_signup`, and is not listed as a dynamic name.
 
-Names kept in a `const` object resolve too, one or more levels deep: `EVENTS.LOGIN`, `Events.checkout.name` and `Events["checkout"].name`, in the same file or imported (re-exports are followed). Only a `const` is followed: an object held in a `let`, built by a call, or reached through a spread of an object the scan cannot see stays a dynamic name. A constant inside a namespace resolves the same way: `Events.LOGIN` with `namespace Events { export const LOGIN = "login" }`, a nested namespace, an enum inside one, and a module imported as `import * as Events from "./events"`.
+Names kept in a `const` object resolve too, one or more levels deep: `EVENTS.LOGIN`, `Events.checkout.name` and `Events["checkout"].name`, in the same file or imported (re-exports are followed). Only a `const` is followed: an object held in a `let`, built by a call, or reached through a spread of an object the scan cannot see stays a dynamic name. A constant inside a namespace resolves the same way: `Events.LOGIN` with `namespace Events { export const LOGIN = "login" }`, a nested namespace, an enum inside one, and a module imported as `import * as Events from "./events"`, also when the constant there is an object (`Events.OBJ.login`).
 
 ### Cross-file
 
@@ -221,6 +221,8 @@ Already have analytics in place? Declare it in `eventra.json` and the CLI treats
     { "preset": "amplitude" },
     { "preset": "openpanel" },
     { "preset": "ga4" },
+    { "preset": "mixpanel" },
+    { "preset": "rudderstack" },
     { "callee": "analytics.track" },
     { "callee": "gtag", "nameArg": 1, "when": { "arg": 0, "equals": "event" } },
     { "callee": "metadata", "nameProperty": "track.event" },
@@ -231,13 +233,13 @@ Already have analytics in place? Declare it in `eventra.json` and the CLI treats
 
 | Field | Meaning |
 |-------|---------|
-| `preset` | A built-in rule set: `posthog`, `segment`, `amplitude`, `openpanel` or `ga4` (see below) |
+| `preset` | A built-in rule set: `posthog`, `segment`, `amplitude`, `openpanel`, `ga4`, `mixpanel` or `rudderstack` (see below) |
 | `callee` | Dotted call path, matched as a suffix: `analytics.track` also matches `this.analytics.track` and `analytics["track"]`, but not `myanalytics.track` |
 | `nameArg` | Zero-based index of the event-name argument (default `0`) |
 | `nameProperty` | If that argument is an object literal, read the name from this property (e.g. `event`). A dotted path reads into nested objects: `track.event` reads `"x"` from `metadata({ track: { event: "x" } })`, also when `track` is a constant or a parameter the callers fill in |
 | `modules` | Only match when the receiver comes from one of these npm packages (imported, re-exported, typed, or built from them) |
 | `when` | Only match when the argument at `arg` is the string literal `equals`, e.g. `{ "arg": 0, "equals": "event" }` for `gtag("event", name)` |
-| `attribute` | Instead of a call: an attribute whose value is an event name, read like `event="..."` on any JSX tag and, with the plugins, in Vue, Svelte, Astro and Angular templates (`{ "attribute": "data-analytics" }`) |
+| `attribute` | Instead of a call: an attribute whose value is an event name, read like `event="..."` on any JSX tag and, with the plugins, in Vue, Svelte, Astro and Angular templates (`{ "attribute": "data-analytics" }`). A plain `.html` page (`index.html`) is not scanned: when one holds such an attribute with a name `eventra.json` does not list, `sync` and `check` say so in a note, with the names, so you can add them to `dynamicEvents` |
 
 | Preset | Detects |
 |--------|---------|
@@ -246,10 +248,12 @@ Already have analytics in place? Declare it in `eventra.json` and the CLI treats
 | `amplitude` | `amplitude.track("x")`, `amplitude.track({ event_type: "x" })`, `amplitude.logEvent("x")`, `amplitude.getInstance().logEvent("x")` (also on the legacy global, with no import), and clients from the `@amplitude/*` browser, node, react-native and unified packages or `amplitude-js` |
 | `openpanel` | `track("x")` from `useOpenPanel()` (also renamed: `const { track: send } = useOpenPanel()`), `op.track("x")` on a client from any `@openpanel/*` package, the script's global `window.op("track", "x")` (not `op("init")` or other commands), and the `data-track="x"` attribute OpenPanel sends on a click, on any tag (in templates too, with the plugins) and inside a spread written in place (`{...(cond ? { "data-track": X } : {})}`) |
 | `ga4` | `gtag("event", "x", params)` (also `window.gtag` and nuxt-gtag's `const { gtag } = useGtag()`), `sendGAEvent("event", "x", params)` from `@next/third-parties`, nuxt-gtag's `useTrackEvent("x")`, vue-gtag's `this.$gtag.event("x")` and `event("x")` / `const { event } = useGtag()`, and react-ga4's `ReactGA.event("x")` / `ReactGA.event({ category, action: "x" })`. Other gtag commands (`gtag("config", id)`, `gtag("set", ...)`) are not events and are ignored |
+| `mixpanel` | `mixpanel.track("x", props)` (the snippet's global, `mixpanel-browser`, and the Node client, including its `mixpanel.track(identity, "x")` form), `track_with_groups("x", ...)`, `track_links(selector, "x")` and `track_forms(selector, "x")`, and clients from `mixpanel-browser`, `mixpanel` or `mixpanel-react-native` under any variable name (`const mp = Mixpanel.init(token)`, `new Mixpanel(token, true)`, `import { track } from "mixpanel-browser"`, React Native's `trackWithGroups`) |
+| `rudderstack` | `rudderanalytics.track("x", props)` (the snippet's global and the older `rudder-sdk-js`), and clients from `@rudderstack/analytics-js`, `@rudderstack/rudder-sdk-react-native`, `@rudderstack/rudder-sdk-node` and `@rudderstack/analytics-js-service-worker` under any variable name, the Node and service worker form `client.track({ userId, event: "x" })` included |
 
 Rules are plain data and never run code, so they are safe to commit. A rule with a typo, an invalid `when`, `nameProperty` or `attribute`, or an unknown preset is skipped with a warning. Libraries that keep the name as data for a middleware to send, as next-safe-action does with `.metadata({ track: { event } })`, need a rule for the place the name is written: `{ "callee": "metadata", "nameProperty": "track.event" }`. A function with its own name (`trackEvent({ event: "x" })`) is not covered by a preset: add a rule such as `{ "callee": "trackEvent", "nameProperty": "event" }`.
 
-The [name rules](#event-name-rules-aligned-with-sdk) below apply to these events too. Spaces and colons are allowed, so names like `App: User Sign Up` or `Order Completed` are kept as written. PostHog's `$`-prefixed names (`$pageview`, `$pageleave`) are kept as well. Names with other characters, such as one ending in `!`, are excluded from the scan result.
+The [name rules](#event-name-rules-aligned-with-sdk) below apply to these events too. Names are kept as written, spaces, colons, emoji, `!` and `?` included, so `App: User Sign Up`, `Order Completed` and PostHog's `$pageview` are listed as they are; only invisible characters are removed.
 
 ---
 
@@ -287,7 +291,7 @@ tracker.track({ event: "click" });
 
 ### `eventra init`
 
-Creates `eventra.json`. It asks for an API key (typed hidden, as in `send`) and an endpoint, then looks through `package.json` (and the `package.json` of every workspace member in a monorepo: `workspaces` or `pnpm-workspace.yaml`) for analytics libraries and for the framework (`vue`, `svelte`, `astro`, `@angular/core`). Analytics loaded with a `<script>` tag instead of a package is found by its loader in a source, HTML, Vue, Svelte or Astro file outside the excluded folders and tests: gtag.js by its URL (`googletagmanager.com/gtag/js`, offers `ga4`), the Segment snippet by `cdn.segment.com/analytics.js` (`segment`), the Amplitude snippet or script by `cdn.amplitude.com/libs/` or `cdn.amplitude.com/script/` (`amplitude`), the PostHog snippet by the assets host it loads `array.js` from (`posthog`), and the OpenPanel script by `openpanel.dev/op1.js` (`openpanel`), as in `Found analytics loaded by a script tag: ga4 (app/components/Analytics.tsx)`. A snippet copied in another form (a self-hosted copy, a proxy URL) is not recognised: add the preset to `sinks` yourself. It writes the matching plugin into `plugins` when it is installed. If it is not, `init` prints the install command and the line to add instead: `sync` stops on a plugin it cannot load, so `init` never writes one that would make the next `sync` fail:
+Creates `eventra.json`. It asks for an API key (typed hidden, as in `send`) and an endpoint, then looks through `package.json` (and the `package.json` of every workspace member in a monorepo: `workspaces` or `pnpm-workspace.yaml`) for analytics libraries and for the framework (`vue`, `svelte`, `astro`, `@angular/core`). Analytics loaded with a `<script>` tag instead of a package is found by its loader in a source, HTML, Vue, Svelte or Astro file outside the excluded folders and tests: gtag.js by its URL (`googletagmanager.com/gtag/js`, offers `ga4`), the Segment snippet by `cdn.segment.com/analytics.js` (`segment`), the Amplitude snippet or script by `cdn.amplitude.com/libs/` or `cdn.amplitude.com/script/` (`amplitude`), the PostHog snippet by the assets host it loads `array.js` from (`posthog`), the OpenPanel script by `openpanel.dev/op1.js` (`openpanel`), the Mixpanel snippet by `mxpnl.com/libs/mixpanel-` (`mixpanel`), and the RudderStack snippet by `cdn.rudderlabs.com/v` (`rudderstack`), as in `Found analytics loaded by a script tag: ga4 (app/components/Analytics.tsx)`. A copy of the snippet on your own host or behind a proxy URL is found by a line of the snippet's own code instead (`gtag('js', new Date())`, `analytics.SNIPPET_VERSION`, `amplitude || { _q: [], _iq: {} }`, `window.posthog || []`, `window.op = window.op ||`, `window.mixpanel || []`, `RudderSnippetVersion`), with spaces and the kind of quote ignored, so a reformatted snippet counts too. A loader that is neither (your own wrapper script) is not found: add the preset to `sinks` yourself. It writes the matching plugin into `plugins` when it is installed. If it is not, `init` prints the install command and the line to add instead: `sync` stops on a plugin it cannot load, so `init` never writes one that would make the next `sync` fail:
 
 ```
 Found analytics in package.json: posthog-js; @segment/analytics-next
@@ -305,8 +309,10 @@ Everything found is pre-selected; press Enter to accept or untick what you do no
 | `amplitude` | `@amplitude/analytics-browser`, `@amplitude/analytics-node`, `@amplitude/analytics-react-native`, `@amplitude/unified`, `@amplitude/marketing-analytics-browser`, and the older `amplitude-js` |
 | `openpanel` | `@openpanel/nextjs`, `@openpanel/web`, `@openpanel/sdk`, `@openpanel/react-native`, `@openpanel/astro`, `@openpanel/express`, `@openpanel/nuxt` |
 | `ga4` | `react-ga4`, `vue-gtag`, `@next/third-parties`, `nuxt-gtag`, `@types/gtag.js`, and the older `vue-gtag-next` |
+| `mixpanel` | `mixpanel-browser`, `mixpanel`, `mixpanel-react-native` |
+| `rudderstack` | `@rudderstack/analytics-js`, `@rudderstack/rudder-sdk-node`, `@rudderstack/rudder-sdk-react-native`, `@rudderstack/analytics-js-service-worker`, and the older `rudder-sdk-js` |
 
-Besides these dependencies, `init` looks for the gtag.js, Segment, Amplitude, PostHog and OpenPanel snippets pasted into the code with no package (see [`eventra init`](#eventra-init)); a snippet it does not recognise needs the preset added to `sinks` yourself. In a monorepo only the block-list form of `packages:` in `pnpm-workspace.yaml` is understood (not `packages: [a, b]`), and workspace patterns that are absolute or contain `..` are ignored. If `eventra.json` already exists, `init` asks before overwriting it (the default answer is no). `eventra init --yes` never prompts: it writes no `apiKey` and no `endpoint` (so `send` uses Eventra Cloud), accepts every detected preset, and leaves an existing `eventra.json` untouched, so it is safe in scripts and CI.
+Besides these dependencies, `init` looks for the gtag.js, Segment, Amplitude, PostHog, OpenPanel, Mixpanel and RudderStack snippets pasted into the code with no package (see [`eventra init`](#eventra-init)); a snippet it does not recognise needs the preset added to `sinks` yourself. In a monorepo only the block-list form of `packages:` in `pnpm-workspace.yaml` is understood (not `packages: [a, b]`), and workspace patterns that are absolute or contain `..` are ignored. If `eventra.json` already exists, `init` asks before overwriting it (the default answer is no). `eventra init --yes` never prompts: it writes no `apiKey` and no `endpoint` (so `send` uses Eventra Cloud), accepts every detected preset, and leaves an existing `eventra.json` untouched, so it is safe in scripts and CI.
 
 ### `eventra sync`
 
@@ -337,7 +343,7 @@ When the code calls the SDK's `track()` but no call can carry a user id (none pa
 
 #### Dynamic names
 
-A name computed at run time (`track(getName())`, a remote import, `import()`) cannot be read from the code. List the names such a call can produce in `dynamicEvents` in `eventra.json`: they count as found events, so `sync`, `check` and `watch` agree on them, and once the list is not empty `--strict` no longer fails on any dynamic name, listed or not. Declaring them is your acknowledgement that the list is complete.
+A name computed at run time (`track(getName())`, a remote import, `import()`) cannot be read from the code. List the names such a call can produce in `dynamicEvents` in `eventra.json`: they count as found events, so `sync`, `check` and `watch` agree on them, and once the list is not empty `--strict` no longer fails on any dynamic name, listed or not. Declaring them is your acknowledgement that the list is complete. `sync` and `check` say how many dynamic names were let through this way (`2 dynamic event names with no known value are accepted because "dynamicEvents" is set ...`), so a new one does not pass unseen.
 
 ```json
 { "dynamicEvents": ["checkout.started", "checkout.completed"] }
@@ -496,7 +502,7 @@ The plugin:
 - reads calls in the template: `(click)` handlers, `[input]` bindings, `{{ }}` interpolations, `*ngIf` and `@if`/`@switch`/`@for`, written against the component class (`track('x')` is `this.track('x')`); an `.html` file no component names as its `templateUrl` is skipped when it does not parse
 - detects `event="feature_name"` attributes on any tag, including `*ngIf`/`*ngFor` and the `@if`/`@for`/`@switch` block syntax - both literal and dynamic; a dynamic binding resolves against the component instance (`this.field`, including getters), or surfaces as a dynamic occurrence if unresolvable
 - finds an input of any name (`@Input()`, `input()`) that a component sends to a tracking call, at every template that uses the component by its selector (a child with an inline `template:` included); NgModule-only children and `inputs: []` are not followed (see [Props and inputs of any name](#props-and-inputs-of-any-name))
-- use `[attr.event]="expr"`, not `[event]="expr"`, for a dynamic binding on a plain HTML element (the plugin tells the CLI when it sees `[event]` on a native tag, and `sync`/`check` print a note "Notes from plugins"; it never changes the exit code) - `[event]` is a property binding that Angular's real compiler rejects (`NG8002`) unless the element is a component that actually declares `@Input() event`; both forms are detected identically by the plugin, only `[attr.event]` is guaranteed to compile
+- use `[attr.event]="expr"`, not `[event]="expr"`, for a dynamic binding on a plain HTML element (the plugin tells the CLI when it sees `[event]` on a native tag, and `sync`/`check` print a note "Notes on"; it never changes the exit code) - `[event]` is a property binding that Angular's real compiler rejects (`NG8002`) unless the element is a component that actually declares `@Input() event`; both forms are detected identically by the plugin, only `[attr.event]` is guaranteed to compile
 
 `sync.include` does **not** need `**/*.html` manually. A component with an inline `template: "..."` (a string or a backtick string with no `${}`) is read from its `.ts` file the same way: the template's calls are added to the component class in that file, so the file keeps its own line numbers. The `.ts` file has to be matched by `sync.include`, as it always was; the plugin does not widen the scan. Requires Node `^20.19.0 || ^22.12.0 || >=24.0.0` (`@angular/compiler`'s own requirement; the CLI itself needs Node 20.19+); on an older Node the plugin stops with a message saying so and `eventra init` does not add it. A file may declare several components (each inline template is read against its own class), and `Component` imported under another name (`import { Component as Cmp }`) is recognised. See [`@eventra_dev/cli-plugin-angular`](https://www.npmjs.com/package/@eventra_dev/cli-plugin-angular) for details.
 
@@ -593,13 +599,13 @@ Scan time and memory grow with the project: a repository of several thousand fil
 
 ## Test Coverage
 
-Two test layers, **1584 unit tests + 14 e2e fixtures + 3 `check` exit-code scenarios + 1 `watch` scenario**.
+Two test layers, **1655 unit tests + 14 e2e fixtures + 3 `check` exit-code scenarios + 1 `watch` scenario**.
 
 **100% statement/branch/function/line coverage** (v8 provider, `pnpm test:coverage`), enforced via a `coverage.thresholds` block in `vitest.config.ts` so a regression fails the build instead of silently slipping under 100%. This measures the vitest unit layer only; the e2e/`check`/`watch` fixtures run against the compiled `dist/` binary via `tsx tests/run.ts` and aren't coverage-instrumented. A handful of genuinely unreachable defensive branches (TS-internal invariants - e.g. an aliased import symbol is always fully resolved before its own declarations are ever inspected - that don't hold a second outcome in practice) are marked with `/* v8 ignore */`, with an inline comment explaining why, rather than tested.
 
 **Mutation testing** (`pnpm test:mutation`, Stryker, list in `stryker.conf.json`) covers the files that decide what counts as an event: `src/analysis/sdk/isEventraTrackCall.ts` (only the real SDK class and its `withUser()` and `withRequest()` scopes), the built-in SDK sink, the `check` tip, the scanner's identity counts and `src/analysis/extractor/passedFunctionExtractor.ts` (a tracking function handed to another function), besides the detection and config code listed there. Code that is unreachable for v8 is excluded for Stryker too. Tests that call `process.chdir()` are skipped under Stryker (`vitest.stryker.config.ts`), since its worker threads do not support it.
 
-**Unit tests (vitest)** - 85 test files covering core modules:
+**Unit tests (vitest)** - 87 test files covering core modules:
 
 | Module | Covers |
 |---|---|
@@ -628,13 +634,14 @@ Two test layers, **1584 unit tests + 14 e2e fixtures + 3 `check` exit-code scena
 | `Nuxt auto-import compatibility` | Ambient `declare const x: typeof import(...)` shape resolution - a hand-written fixture; a real `nuxt prepare` project was also verified manually, but that check is not automated |
 | `cast wrappers` | A hook result or a wrapper kept behind `as`, `<T>`, `!`, `satisfies` or parentheses, a hook over a hook that casts the inner result (as Langfuse's `useEvalCapture`), and a cast of something that is not a call or a function |
 | `passed functions` | A tracking function given as an argument, as a member of an object (short, renamed, `options.capture`), to a callback prop the component calls, and on through a second function; a name passed along, an unknown one reported with its cause, values that are not tracking functions, a cycle, `{ capture }` when the hook's types are lost, a function called through a variable typed `any` or a cast, and a chain longer than five functions reported with the cause `depth` |
-| `wrapper rest tuple` | `function track(...[event, props])`: the name at its place in the tuple (after other parameters, with a hole, through a local `const`, an object or array pattern inside the tuple, another wrapper), and what is not followed: a nested `...rest` in the tuple, a name that is not one of the tuple's. A call that sends such a name is listed as a dynamic event name with the cause `pattern`, because the calls of that function are not read. Array patterns on any parameter (`[event]`, `{ list: [event] }`) and an index of a rest parameter (`args[0]`) are read at each call; a call whose array the scan cannot see is listed as a dynamic name at that call |
+| `wrapper rest tuple` | `function track(...[event, props])`: the name at its place in the tuple (after other parameters, with a hole, through a local `const`, an object or array pattern inside the tuple, another wrapper), an index of the tuple's own `...rest` (`...[first, ...rest]`, `rest[0]`), and what is not followed: the whole `...rest` array, a `...rest` inside a nested pattern, a name that is not one of the tuple's. A call that sends such a name is listed as a dynamic event name with the cause `pattern`, because the calls of that function are not read. Array patterns on any parameter (`[event]`, `{ list: [event] }`) and an index of a rest parameter (`args[0]`) are read at each call; a call whose array the scan cannot see is listed as a dynamic name at that call |
 | `nested const objects` | `E.A.name` through a `const` object (any depth, `as const`, element access, imported, re-exported, renamed through another `const`), and what stays dynamic: `let`, a value from a call, a missing or computed key, a spread of an unknown object, constants that refer back to each other |
-| `namespace constants` | A constant in a namespace, a nested namespace, an enum inside one and a module imported as `import * as`, the cause of a constant whose value is not known (`env`, `call`, `template`), a member the namespace does not have |
+| `namespace constants` | A constant in a namespace, a nested namespace, an enum inside one and a module imported as `import * as` (a constant object read through it too), the cause of a constant whose value is not known (`env`, `call`, `template`), a member the namespace does not have |
+| `wrapper paths and patterns` | The four gaps closed in 2.9.0, each with what must still not be guessed: a shorthand `{ event }` in a wrapper over a `sinks` rule (listed as the wrapper's, so `--strict` passes), a dotted `nameProperty` filled in by the wrapper's caller, a constant object read through `import * as` or a namespace, and an index of the `...rest` inside a rest tuple |
 | `property propagation` | Direct/optional/nested property access, destructured/aliased/nested-destructured params, element access, enum member access (same-file and cross-file), wrapper detection surviving a cast/non-null assertion, and direct object-literal payloads to `track()` staying ignored (including when cast) |
 | `send()` | Endpoint trust-on-first-use (TOFU): default-trusted, blocked-until-approved, approve-then-persists, re-block-on-change, env-var-bypasses-approval, an approval committed in `eventra.local.json` ignored |
 | `wrapper detector plugin` | A custom `WrapperDetector` (e.g. a template-literal wrapper shape the built-in analyzer can't cover) alongside the built-in fallback |
-| `configured sinks` | `sinks` rules and the PostHog, Segment, Amplitude, OpenPanel and GA4 presets: OpenPanel hooks, renamed hook results, `data-track` and attribute rules, spreads written in place, dotted `nameProperty` through constants and wrappers, every call shape, receivers traced through imports, re-exports, hooks, typed fields and aliases, the `when` guard, spaced names, wrong-typed config, circular chains |
+| `configured sinks` | `sinks` rules and the PostHog, Segment, Amplitude, OpenPanel, GA4, Mixpanel and RudderStack presets: Mixpanel's identity-first form, OpenPanel hooks, renamed hook results, `data-track` and attribute rules, spreads written in place, dotted `nameProperty` through constants and wrappers (also written in place in the wrapper, `metadata({ track: { event: name } })`), the shorthand `{ event }` in a wrapper listed as the wrapper's, every call shape, receivers traced through imports, re-exports, hooks, typed fields and aliases, the `when` guard, spaced names, wrong-typed config, circular chains |
 | `sink presets` | The package table behind the presets: detection per package, order, legacy and detect-only flags, rules vetted only against their own preset's packages |
 | `hook result member` | `const analytics = useAnalytics(); analytics.trackEvent(...)` with a declared result type (as saleor-dashboard), `useAnalytics().trackEvent(...)`, a cast, a hook returning another hook's result (dotted and destructured), a self-returning hook and the hop limit, a member typed by a class, a member that sends nothing |
 | `init` script tags | gtag.js loaded by a `<script>` tag or set from code (as Outline) offers `ga4`, the Segment, Amplitude, PostHog and OpenPanel snippets (old and new forms) offer their presets and an npm import does not, an HTML page, no second `ga4` when package.json has it, tests, excluded folders, files over the size limit and unreadable files ignored |

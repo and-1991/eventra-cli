@@ -314,7 +314,7 @@ describe("notes from plugins", () => {
   it("sync and check print them and never let them change the result", async () => {
     state.scan!.notes = NOTES;
     await sync({ strict: true });
-    expect(printed(err)).toContain("Notes from plugins on 1 file:");
+    expect(printed(err)).toContain("Notes on 1 file:");
     expect(printed(err)).toContain("src/a.component.html: [event] on <button> is a property binding");
     expect(process.exitCode).toBeUndefined();
 
@@ -322,13 +322,13 @@ describe("notes from plugins", () => {
     state.config!.functionWrappers = [];
     err.mockClear();
     await check({ strict: true });
-    expect(printed(err)).toContain("Notes from plugins on 1 file:");
+    expect(printed(err)).toContain("Notes on 1 file:");
     expect(printed(log)).toContain("All good");
     expect(exit).not.toHaveBeenCalled();
 
     err.mockClear();
     await check({ fix: true, strict: true });
-    expect(printed(err)).toContain("Notes from plugins on 1 file:");
+    expect(printed(err)).toContain("Notes on 1 file:");
   });
 });
 
@@ -392,12 +392,24 @@ describe("check: honest result", () => {
     expect(printed(err)).toContain("The scan was not clean: 1 dynamic event name.");
   });
 
-  it("declared dynamicEvents acknowledge the dynamic names: no note, and --strict passes", async () => {
+  it("declared dynamicEvents acknowledge the dynamic names: not unclean, and --strict passes, but it says how many it let through", async () => {
     state.config!.dynamicEvents = ["declared.one"];
-    state.scan!.dynamic = [DYNAMIC([])];
+    state.scan!.dynamic = [DYNAMIC([]), DYNAMIC([], { line: 3 }), DYNAMIC(["resolved"], { line: 4 }), DYNAMIC([], { line: 5, kind: "wrapper" })];
     await check({ strict: true });
     expect(printed(log)).toContain("All good");
     expect(exit).not.toHaveBeenCalled();
+    const accepted = `2 dynamic event names with no known value are accepted because "dynamicEvents" is set (--strict does not fail on them): check that the list covers what they can produce.`;
+    expect(printed(err)).toContain(accepted);
+
+    err.mockClear();
+    await sync({ strict: true });
+    expect(printed(err)).toContain(accepted);
+    expect(process.exitCode).toBeUndefined();
+
+    err.mockClear();
+    state.scan!.dynamic = [DYNAMIC(["resolved"])];
+    await check({ strict: true });
+    expect(printed(err)).not.toContain("dynamicEvents");
   });
 
   it("an empty or unusable dynamicEvents acknowledges nothing", async () => {

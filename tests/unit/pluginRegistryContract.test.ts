@@ -391,6 +391,24 @@ describe("PluginRegistry attribution: template callee", () => {
     expect(result?.eventExpression).toBe("thisname");
   });
 
+  it("shows an Angular pipe as the template writes it (plugin 1.3.11 writes it as a call)", async () => {
+    const P = "__eventra_angular_pipe__";
+    const shown = async (expression: string, calleeText = NG_CALLEE) =>
+      (await attribute(await registry(), occurrence({ calleeText, callText: `${calleeText}(${expression})` })))[0]?.eventExpression;
+    expect(await shown(`${P}("uppercase", this.name)`)).toBe("name | uppercase");
+    expect(await shown(`${P}("slice", this.name, 0, this.n)`)).toBe("name | slice:0:n");
+    expect(await shown(`${P}("b", ${P}("a", this.x))`)).toBe("x | a | b");
+    expect(await shown(`${P}("slice", this.x, ${P}("abs", this.n))`)).toBe("x | slice:(n | abs)");
+    // inside a larger expression a pipe needs its parentheses, and keeps the ones it has
+    expect(await shown(`(this.flag ? (${P}("titlecase", this.name)) : "x")`)).toBe(`(flag ? (name | titlecase) : "x")`);
+    expect(await shown(`\`plan-\${${P}("lowercase", this.tier)}\``)).toBe("`plan-${(tier | lowercase)}`");
+    expect(await shown(`${P}("date", this.at, "short").length`)).toBe(`(at | date:"short").length`);
+    // left alone: text cut at its length limit, text that does not parse, and other frameworks
+    expect(await shown(`${P}("uppercase", this.na…`)).toBe(`${P}("uppercase", na…`);
+    expect(await shown(`${P}("x", ))(`)).toBe(`${P}("x", ))(`);
+    expect(await shown(`${P}("uppercase", this.name)`, VUE_CALLEE)).toBe(`${P}("uppercase", this.name)`);
+  });
+
   it("recognises the template callee of every framework: lowercase letters between __eventra_ and _template_event__", async () => {
     const reg = await registry();
     const callees = [

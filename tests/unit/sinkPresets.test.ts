@@ -34,6 +34,14 @@ describe("detectSinkPresets", () => {
     ["ga4", "@next/third-parties"],
     ["ga4", "nuxt-gtag"],
     ["ga4", "@types/gtag.js"],
+    ["mixpanel", "mixpanel-browser"],
+    ["mixpanel", "mixpanel"],
+    ["mixpanel", "mixpanel-react-native"],
+    ["rudderstack", "@rudderstack/analytics-js"],
+    ["rudderstack", "@rudderstack/rudder-sdk-node"],
+    ["rudderstack", "@rudderstack/rudder-sdk-react-native"],
+    ["rudderstack", "@rudderstack/analytics-js-service-worker"],
+    ["rudderstack", "rudder-sdk-js"],
   ])("recognises %s from %s", (preset, name) => {
     expect(detectSinkPresets(deps(name))).toEqual([{ preset, packages: [name] }]);
   });
@@ -50,6 +58,7 @@ describe("detectSinkPresets", () => {
 
   it("does not match similarly named packages", () => {
     expect(detectSinkPresets(deps("posthog", "posthog-js-fake", "react-ga", "analytics", "amplitude", "@posthog/nextjs", "segment"))).toEqual([]);
+    expect(detectSinkPresets(deps("react-native-mixpanel", "mixpanel-js", "rudder-sdk-node", "@rudderstack/analytics-react-native"))).toEqual([]);
   });
 });
 
@@ -85,7 +94,7 @@ describe("preset tables", () => {
 
   it("marks only genuinely old packages as legacy", () => {
     const legacy = Object.values(PRESET_PACKAGES).flat().filter((p) => p.legacy).map((p) => p.name).sort();
-    expect(legacy).toEqual(["@segment/analytics.js-core", "amplitude-js", "analytics-node", "vue-gtag-next"]);
+    expect(legacy).toEqual(["@segment/analytics.js-core", "amplitude-js", "analytics-node", "rudder-sdk-js", "vue-gtag-next"]);
   });
 
   it("lists exactly which packages are only signals, per preset", () => {
@@ -98,6 +107,8 @@ describe("preset tables", () => {
       amplitude: [],
       openpanel: ["@openpanel/express", "@openpanel/nuxt"],
       ga4: ["@next/third-parties", "nuxt-gtag", "@types/gtag.js"],
+      mixpanel: [],
+      rudderstack: [],
     });
   });
 
@@ -119,6 +130,16 @@ describe("preset tables", () => {
       ],
       openpanel: ["track: @openpanel/nextjs, @openpanel/web, @openpanel/sdk, @openpanel/react-native, @openpanel/astro"],
       ga4: ["event: vue-gtag, vue-gtag-next", "event: react-ga4"],
+      mixpanel: [
+        "track: mixpanel-browser, mixpanel, mixpanel-react-native",
+        "track_with_groups: mixpanel-browser",
+        "trackWithGroups: mixpanel-react-native",
+        "track_links: mixpanel-browser",
+        "track_forms: mixpanel-browser",
+      ],
+      rudderstack: [
+        "track: @rudderstack/analytics-js, @rudderstack/rudder-sdk-node, @rudderstack/rudder-sdk-react-native, @rudderstack/analytics-js-service-worker, rudder-sdk-js",
+      ],
     });
   });
 
@@ -132,6 +153,15 @@ describe("preset tables", () => {
       amplitude: ["amplitude.track", "amplitude.logEvent", "amplitude.getInstance().logEvent"],
       openpanel: ["op"],
       ga4: ["gtag", "sendGAEvent", "useTrackEvent", "$gtag.event"],
+      mixpanel: ["mixpanel.track", "mixpanel.track_with_groups", "mixpanel.track_links", "mixpanel.track_forms"],
+      rudderstack: ["rudderanalytics.track"],
     });
+  });
+
+  it("uses the identity-first fallback only on Mixpanel's track", () => {
+    const withFallback = Object.entries(SINK_PRESETS).flatMap(([preset, rules]) =>
+      rules.filter((r) => r.nameArgAfterObject !== undefined).map((r) => `${preset}: ${r.callee} -> ${r.nameArgAfterObject}`),
+    );
+    expect(withFallback).toEqual(["mixpanel: mixpanel.track -> 1", "mixpanel: track -> 1"]);
   });
 });

@@ -3,7 +3,7 @@ import fs from "fs/promises";
 import path from "path";
 
 import { EventraConfig, ScanResult } from "../types";
-import { EVENTRA_SDK_SHIM } from "../analysis/sdk/eventraSdk";
+import { EVENTRA_SDK_SHIM, normalizeDynamicEvents } from "../analysis/sdk/eventraSdk";
 import { EventraEngine } from "./EventraEngine";
 import { MAX_AST_DEPTH, TOO_DEEP_REASON, processFile, type ProcessedFile } from "../filesystem/processFile";
 import { getVirtualFile } from "../filesystem/getVirtualFile";
@@ -88,6 +88,61 @@ export async function findUnreadComponents(config: EventraConfig, plugins: Plugi
     if (files.length > 0) unread.push({ extension, plugin, files });
   }
   return unread;
+}
+
+// plain .html files looked at for event attributes: at most this many, each at most this big
+const HTML_FILES_MAX = 500;
+const HTML_BYTES_MAX = 1_000_000;
+// names shown in one note
+const HTML_NAMES_SHOWN = 5;
+
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Plain `.html` files no plugin reads (not a component's `<template src>` either) that hold an event attribute
+ * (`event`, or one from a `sinks` attribute rule such as `data-track`) with a name `eventra.json` does not list:
+ * only code and component files are scanned, so that name is not in the scan. A note by file, never a problem;
+ * a name already listed in `events` or `dynamicEvents` (the way to add one by hand) is not mentioned.
+ */
+export async function findUnscannedHtml(config: EventraConfig, plugins: PluginRegistry): Promise<SkippedFile[]> {
+  const preprocessors = plugins.getFilePreprocessors();
+  const known = new Set([...(config.events ?? []), ...normalizeDynamicEvents(config.dynamicEvents)]);
+  const found = await listFiles(["**/*.html"], expandExcludePatterns(withDefaultExcludes(config.sync.exclude)));
+  const candidates = found
+    .filter((file) => !preprocessors.some((preprocessor) => preprocessor.test(file)) && plugins.dependentsOf(path.resolve(file)).length === 0)
+    .sort()
+    .slice(0, HTML_FILES_MAX);
+  // the attribute inside a tag, with its value: `<button data-track="x">`, `<a class="b" event='y'>`, `<i event=z>`
+  const patterns = [...plugins.getEventAttributes()].map(
+    (name) => new RegExp(`<[A-Za-z][^<>]*?\\s${escapeRegExp(name)}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'<>=\`]+))`, "gi"),
+  );
+  const notes: SkippedFile[] = [];
+  for (const file of candidates) {
+    let html: string;
+    try {
+      if ((await fs.stat(file)).size > HTML_BYTES_MAX) continue;
+      html = await fs.readFile(file, "utf8");
+    } catch {
+      // a file that cannot be read says nothing here: it was never going to be scanned
+      continue;
+    }
+    const names = new Set<string>();
+    for (const pattern of patterns) {
+      for (const match of html.matchAll(pattern)) {
+        const name = (match[1] ?? match[2] ?? match[3] ?? "").trim();
+        if (name && !known.has(name)) names.add(name);
+      }
+    }
+    if (names.size === 0) continue;
+    const listed = [...names];
+    const shown = listed.slice(0, HTML_NAMES_SHOWN).map((name) => JSON.stringify(name)).join(", ");
+    const more = listed.length > HTML_NAMES_SHOWN ? ` and ${listed.length - HTML_NAMES_SHOWN} more` : "";
+    notes.push({
+      file,
+      reason: `plain .html files are not scanned, so ${shown}${more} written in its event attributes ${listed.length === 1 ? "is" : "are"} not in the scan; list ${listed.length === 1 ? "it" : "them"} in "dynamicEvents" in eventra.json`,
+    });
+  }
+  return notes;
 }
 
 export async function scanProject(config: EventraConfig): Promise<ProjectScanResult> {
@@ -176,6 +231,6 @@ export async function scanProject(config: EventraConfig): Promise<ProjectScanRes
     syntaxErrors,
     unread: await findUnreadComponents(config, plugins),
     partial: plugins.getPartialFiles(),
-    notes: plugins.getPluginNotes(),
+    notes: [...plugins.getPluginNotes(), ...(await findUnscannedHtml(config, plugins))],
   };
 }

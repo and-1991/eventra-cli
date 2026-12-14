@@ -4,7 +4,7 @@ import { normalizeDynamicEvents } from "../analysis/sdk/eventraSdk";
 import { requireConfig } from "../config/config";
 import { scanProject } from "../core/projectScanner";
 import { persistScanResults } from "../core/scanResults";
-import { describeProblems, hasStrictProblems, plural, reportIgnored, reportPluginNotes, reportRejectedNames, reportNothingScanned, reportPartial, reportSkipped, reportSyntaxErrors, reportUnreadComponents } from "../core/skipped";
+import { describeProblems, hasStrictProblems, plural, reportAcceptedDynamic, reportIgnored, reportPluginNotes, reportRejectedNames, reportNothingScanned, reportPartial, reportSkipped, reportSyntaxErrors, reportUnreadComponents } from "../core/skipped";
 
 export async function sync({ strict = false }: { strict?: boolean } = {}): Promise<void> {
   const config = await requireConfig();
@@ -34,6 +34,7 @@ export async function sync({ strict = false }: { strict?: boolean } = {}): Promi
   reportPluginNotes(pluginNotes);
   const problems = { skipped, ignored, syntaxErrors, rejected, dynamic, unread, partial, nothingScanned, dynamicDeclared: normalizeDynamicEvents(config.dynamicEvents).length > 0 };
   const notes = describeProblems(problems);
+  reportAcceptedDynamic(problems);
   if (notes.length > 0) console.error(chalk.yellow(`The scan was not clean: ${notes.join(", ")}.`));
   if (strict && hasStrictProblems(problems)) process.exitCode = 1;
 }

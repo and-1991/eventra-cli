@@ -2,7 +2,7 @@
  * Built-in `sinks` presets, plus the npm packages each one is recognised by.
  *
  * Package names and what they export were checked against the npm registry and the packages' own
- * type declarations on 2026-10-08 (`pnpm check:presets` re-checks the names against the registry,
+ * type declarations on 2026-10-08, Mixpanel and RudderStack on 2026-12-14 (`pnpm check:presets` re-checks the names against the registry,
  * so a rename or a deprecation shows up there instead of as a silent detection gap).
  */
 
@@ -22,6 +22,12 @@ export interface ResolvedSinkRule {
   readonly modules?: readonly string[];
   /** Only match when the argument at `arg` is the string literal `equals`. */
   readonly when?: { readonly arg: number; readonly equals: string };
+  /**
+   * Preset-only (not a `sinks` field): when the argument at `nameArg` is an object rather than a name (an object
+   * literal, a `new` expression, or a value TypeScript types as an object), the name is at this index instead.
+   * mixpanel (Node) takes `track("x", props)` and `track(identity, "x", props)`.
+   */
+  readonly nameArgAfterObject?: number;
 }
 
 export interface PresetPackage {
@@ -82,6 +88,18 @@ export const PRESET_PACKAGES: Readonly<Record<string, readonly PresetPackage[]>>
     pkg("nuxt-gtag", { detectOnly: true }),
     pkg("@types/gtag.js", { detectOnly: true }),
   ],
+  mixpanel: [
+    pkg("mixpanel-browser"),
+    pkg("mixpanel"),
+    pkg("mixpanel-react-native"),
+  ],
+  rudderstack: [
+    pkg("@rudderstack/analytics-js"),
+    pkg("@rudderstack/rudder-sdk-node"),
+    pkg("@rudderstack/rudder-sdk-react-native"),
+    pkg("@rudderstack/analytics-js-service-worker"),
+    pkg("rudder-sdk-js", { legacy: true }),
+  ],
 };
 
 /** Packages a rule can vet a receiver against: everything except the detect-only signals. */
@@ -136,6 +154,30 @@ export const SINK_PRESETS: Readonly<Record<string, readonly ResolvedSinkRule[]>>
     { callee: "event", nameArg: 0, modules: modulesOf("ga4", ["vue-gtag", "vue-gtag-next"]) },
     // react-ga4: ReactGA.event("x", params) or ReactGA.event({ category, action: "x" }).
     { callee: "event", nameArg: 0, nameProperty: "action", modules: modulesOf("ga4", ["react-ga4"]) },
+  ],
+  mixpanel: [
+    // mixpanel.track("x", props): the snippet's global, `import mixpanel from "mixpanel-browser"` and the Node
+    // client `const mixpanel = Mixpanel.init(token)`, which also takes `mixpanel.track(identity, "x", props)`.
+    { callee: "mixpanel.track", nameArg: 0, nameArgAfterObject: 1 },
+    { callee: "mixpanel.track_with_groups", nameArg: 0 },
+    // mixpanel.track_links("#nav a", "x") / track_forms("#signup", "x"): sent on a click or a submit
+    { callee: "mixpanel.track_links", nameArg: 1 },
+    { callee: "mixpanel.track_forms", nameArg: 1 },
+    // any variable name: `const mp = Mixpanel.init(token)`, `mixpanel.init(token, config, "name")`,
+    // `new Mixpanel(token, true)` in React Native, or `import { track } from "mixpanel-browser"`
+    { callee: "track", nameArg: 0, nameArgAfterObject: 1, modules: modulesOf("mixpanel") },
+    { callee: "track_with_groups", nameArg: 0, modules: modulesOf("mixpanel", ["mixpanel-browser"]) },
+    { callee: "trackWithGroups", nameArg: 0, modules: modulesOf("mixpanel", ["mixpanel-react-native"]) },
+    { callee: "track_links", nameArg: 1, modules: modulesOf("mixpanel", ["mixpanel-browser"]) },
+    { callee: "track_forms", nameArg: 1, modules: modulesOf("mixpanel", ["mixpanel-browser"]) },
+  ],
+  rudderstack: [
+    // rudderanalytics.track("x", props): the snippet's global (`window.rudderanalytics`) and the legacy
+    // `import * as rudderanalytics from "rudder-sdk-js"`
+    { callee: "rudderanalytics.track", nameArg: 0, nameProperty: "event" },
+    // `new RudderAnalytics()` from @rudderstack/analytics-js, the React Native `rudderClient`, and the Node and
+    // service worker clients, which take `client.track({ userId, event: "x" })`; any variable name.
+    { callee: "track", nameArg: 0, nameProperty: "event", modules: modulesOf("rudderstack") },
   ],
 };
 

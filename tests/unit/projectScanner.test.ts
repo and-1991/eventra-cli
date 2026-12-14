@@ -29,6 +29,22 @@ vi.mock("@eventra_dev/cli-plugin-fixture-syntax", () => ({
   },
 }));
 
+// a plugin whose component reads its template from a .html file next to it (Vue `<template src>`)
+vi.mock("@eventra_dev/cli-plugin-fixture-src", async () => {
+  const nodePath = await import("path");
+  return {
+    default: {
+      id: "src",
+      includeGlobs: ["**/*.comp"],
+      match: (file: string) => file.endsWith(".comp"),
+      transform: async ({ path: file }: { path: string }) => ({
+        modules: [{ path: `${file}.ts`, content: "export {}\n" }],
+        dependsOn: [nodePath.join(nodePath.dirname(file), "view.html")],
+      }),
+    },
+  };
+});
+
 import { scanProject, syntaxErrorOf } from "../../src/core/projectScanner";
 import { PluginRegistry } from "../../src/plugin/registry";
 import { normalizeConfig } from "../../src/config/config";
@@ -308,5 +324,43 @@ describe("syntaxErrorOf", () => {
 
   it("gives the line of a plain file", () => {
     expect(syntaxErrorOf("/p/a.ts", "/p/a.ts", parsed, new PluginRegistry())?.reason).toBe("line 3: ')' expected.");
+  });
+});
+
+describe("plain .html files with event attributes", () => {
+  const NOTE = (names: string, one = false) =>
+    `plain .html files are not scanned, so ${names} written in its event attributes ${one ? "is" : "are"} not in the scan; list ${one ? "it" : "them"} in "dynamicEvents" in eventra.json`;
+
+  it("names what a .html file holds in event= or an attribute rule's attribute, and nothing else", async () => {
+    write("src/a.ts", `${SDK_IMPORT}t.track("code");\n`);
+    write("public/index.html", `<!doctype html><body>\n<button class="b" data-track="signup">Go</button>\n<a EVENT='x'>y</a><i data-track=bare></i></body>`);
+    write("public/plain.html", `<p>data-track="not in a tag"</p><div data-tracker="x"></div>`);
+    write("dist/built.html", `<button data-track="built">x</button>`);
+    const result = await scanProject(config({ sinks: [{ attribute: "data-track" }] } as Partial<EventraConfig>));
+    expect(result.notes).toEqual([{ file: path.join(cwd, "public/index.html"), reason: NOTE(`"x", "signup", "bare"`) }]);
+    // a note, never a problem: the scan is still clean
+    expect(result.skipped).toEqual([]);
+  });
+
+  it("leaves out a name eventra.json lists, and a file whose names are all listed", async () => {
+    write("src/a.ts", `${SDK_IMPORT}t.track("code");\n`);
+    write("a.html", `<b event="listed"></b><b event="declared"></b><b event="new"></b>`);
+    write("b.html", `<b event="declared"></b>`);
+    const result = await scanProject(config({ events: ["listed"], dynamicEvents: ["declared"] } as Partial<EventraConfig>));
+    expect(result.notes).toEqual([{ file: path.join(cwd, "a.html"), reason: NOTE(`"new"`, true) }]);
+  });
+
+  it("shows five names and counts the rest", async () => {
+    write("src/a.ts", `${SDK_IMPORT}t.track("code");\n`);
+    write("a.html", Array.from({ length: 7 }, (_, i) => `<b event="e${i}"></b>`).join(""));
+    expect((await scanProject(config())).notes[0]?.reason).toBe(NOTE(`"e0", "e1", "e2", "e3", "e4" and 2 more`));
+  });
+
+  it("says nothing when no .html file holds one, or a plugin reads the file", async () => {
+    write("src/a.ts", `${SDK_IMPORT}t.track("code");\n`);
+    write("index.html", `<button onclick="go()">x</button><b event=""></b>`);
+    write("src/view.html", `<b event="from-template-src"></b>`);
+    write("src/x.comp", "");
+    expect((await scanProject(config({ plugins: ["@eventra_dev/cli-plugin-fixture-src"] } as Partial<EventraConfig>))).notes).toEqual([]);
   });
 });

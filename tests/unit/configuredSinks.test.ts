@@ -782,7 +782,7 @@ describe("sinks: rule validation details", () => {
     const warnings: string[] = [];
     resolveSinkRules([{ preset: "nope" }, {}, { callee: "a.b", nameArg: -1 }], (m) => warnings.push(m));
     expect(warnings).toEqual([
-      'Eventra: unknown sinks preset "nope" (available: posthog, segment, amplitude, openpanel, ga4) - skipped.',
+      'Eventra: unknown sinks preset "nope" (available: posthog, segment, amplitude, openpanel, ga4, mixpanel, rudderstack) - skipped.',
       'Eventra: sinks rule needs a "preset", a dotted "callee" like "analytics.track" or an "attribute" like "data-track" - skipped.',
       'Eventra: sinks rule "a.b" has an invalid "nameArg" - skipped.',
     ]);
@@ -1701,5 +1701,133 @@ describe("SDK: a tracker typed with its event names (SDK 2.3.0)", () => {
         tracker.withUser("u").track("signup.started");`,
     });
     expect(events).toEqual(["checkout.completed", "signup.started"]);
+  });
+});
+
+describe("sinks: mixpanel preset", () => {
+  const MIXPANEL = [{ preset: "mixpanel" }];
+
+  it("reads the browser global, the default import, links, forms and groups", async () => {
+    const { events, dynamic } = await scan(MIXPANEL, {
+      "global.ts": `declare const mixpanel: any; mixpanel.track("mp.global", { plan: "pro" }); (window as any).mixpanel.track("mp.window");`,
+      "browser.ts": `
+        import mixpanel, { track } from "mixpanel-browser";
+        mixpanel.track("mp.import");
+        mixpanel.track_links("#nav a", "mp.link");
+        mixpanel.track_forms("#signup", "mp.form");
+        mixpanel.track_with_groups("mp.groups", {}, { company: "acme" });
+        track("mp.named");
+        const named = mixpanel.init("t", {}, "second");
+        named.track("mp.instance");`,
+    });
+    expect(events).toEqual(["mp.form", "mp.global", "mp.groups", "mp.import", "mp.instance", "mp.link", "mp.named", "mp.window"]);
+    expect(dynamic).toEqual([]);
+  });
+
+  it("reads the Node client, its identity-first form and React Native", async () => {
+    const { events, dynamic } = await scan(MIXPANEL, {
+      "node.ts": `
+        import Mixpanel, { MixpanelIdentity } from "mixpanel";
+        const mp = Mixpanel.init("t");
+        mp.track("mp.node", { distinct_id: "u1" });
+        const user = new MixpanelIdentity({ user_id: "u1" });
+        mp.track(user, "mp.identity", { plan: "pro" });
+        mp.track(new MixpanelIdentity({ user_id: "u2" }), "mp.identity.inline");
+        mp.track({ distinct_id: "u3" } as any as MixpanelIdentity, "mp.identity.cast");`,
+      "node_modules/mixpanel/index.d.ts": `
+        export class MixpanelIdentity { constructor(ids: { user_id?: string }); readonly user_id: string | null }
+        export interface Mixpanel { track(...args: any[]): void }
+        export function init(token: string): Mixpanel;
+        declare const _default: { init: typeof init; MixpanelIdentity: typeof MixpanelIdentity };
+        export default _default;`,
+      "rn.ts": `
+        import { Mixpanel } from "mixpanel-react-native";
+        const client = new Mixpanel("t", true);
+        client.track("mp.rn");
+        client.trackWithGroups("mp.rn.groups", {}, { company: "acme" });`,
+    });
+    expect(events).toEqual(["mp.identity", "mp.identity.cast", "mp.identity.inline", "mp.node", "mp.rn", "mp.rn.groups"]);
+    expect(dynamic).toEqual([]);
+  });
+
+  it("keeps the name at the first argument when it is a string variable, and reports a computed one as dynamic", async () => {
+    const { events, dynamic } = await scan(MIXPANEL, {
+      "a.ts": `
+        import mixpanel from "mixpanel-browser";
+        const NAME = "mp.const";
+        mixpanel.track(NAME);
+        export const send = (n: string) => mixpanel.track(n);`,
+    });
+    expect(events).toEqual(["mp.const"]);
+    expect(dynamic).toHaveLength(1);
+  });
+
+  it("follows a wrapper that takes an identity and a name", async () => {
+    const { events } = await scan(MIXPANEL, {
+      "a.ts": `
+        import Mixpanel, { MixpanelIdentity } from "mixpanel";
+        const mp = Mixpanel.init("t");
+        function trackFor(user: MixpanelIdentity, name: string) { mp.track(user, name); }
+        trackFor(new MixpanelIdentity({ user_id: "u" }), "mp.wrapped");`,
+      "node_modules/mixpanel/index.d.ts": `
+        export class MixpanelIdentity { constructor(ids: { user_id?: string }); readonly user_id: string | null }
+        export interface Mixpanel { track(...args: any[]): void }
+        declare const _default: { init(token: string): Mixpanel };
+        export default _default;`,
+    });
+    expect(events).toEqual(["mp.wrapped"]);
+  });
+
+  it("ignores a .track() that is not Mixpanel's, and other Mixpanel calls", async () => {
+    const { events } = await scan(MIXPANEL, {
+      "a.ts": `
+        import mixpanel from "mixpanel-browser";
+        declare const other: { track(n: string): void };
+        other.track("not.mixpanel");
+        mixpanel.time_event("timed");
+        mixpanel.register({ plan: "pro" });
+        mixpanel.people.set({ name: "x" });`,
+    });
+    expect(events).toEqual([]);
+  });
+});
+
+describe("sinks: rudderstack preset", () => {
+  const RUDDER = [{ preset: "rudderstack" }];
+
+  it("reads the snippet global, the v3 client, the legacy namespace import and React Native", async () => {
+    const { events, dynamic } = await scan(RUDDER, {
+      "global.ts": `declare const rudderanalytics: any; rudderanalytics.track("rs.global", { plan: "pro" }); (window as any).rudderanalytics.track("rs.window");`,
+      "v3.ts": `
+        import { RudderAnalytics } from "@rudderstack/analytics-js";
+        const analytics = new RudderAnalytics();
+        analytics.load("key", "https://dp.example.com");
+        analytics.track("rs.v3");`,
+      "legacy.ts": `import * as rudder from "rudder-sdk-js"; rudder.track("rs.legacy");`,
+      "rn.ts": `import rudderClient from "@rudderstack/rudder-sdk-react-native"; export async function f() { await rudderClient.track("rs.rn"); }`,
+    });
+    expect(events).toEqual(["rs.global", "rs.legacy", "rs.rn", "rs.v3", "rs.window"]);
+    expect(dynamic).toEqual([]);
+  });
+
+  it("reads the Node and service worker form track({ userId, event })", async () => {
+    const { events } = await scan(RUDDER, {
+      "node.ts": `
+        import Analytics from "@rudderstack/rudder-sdk-node";
+        const client = new Analytics("key", { dataPlaneUrl: "https://dp.example.com" });
+        client.track({ userId: "u1", event: "rs.node", properties: { plan: "pro" } });`,
+      "sw.ts": `
+        import { Analytics } from "@rudderstack/analytics-js-service-worker";
+        const sw = new Analytics("key", "https://dp.example.com/v1/batch");
+        sw.track({ anonymousId: "a", event: "rs.sw" });`,
+    });
+    expect(events).toEqual(["rs.node", "rs.sw"]);
+  });
+
+  it("ignores a .track() on something else", async () => {
+    const { events } = await scan(RUDDER, {
+      "a.ts": `declare const analytics: { track(n: string): void }; analytics.track("segment.only");`,
+    });
+    expect(events).toEqual([]);
   });
 });

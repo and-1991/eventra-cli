@@ -352,7 +352,23 @@ function hasPath(literal: ts.ObjectLiteralExpression, path: readonly string[]): 
   return inner === undefined || !ts.isObjectLiteralExpression(inner) || hasPath(inner, path.slice(1));
 }
 
-function trackedArgumentFor(call: ts.CallExpression, rule: ResolvedSinkRule): TrackedArgument | null {
+/** An argument that holds an object, not an event name: `{ ... }`, `new X()`, or a value typed as an object. */
+function holdsObject(arg: ts.Expression, checker: ts.TypeChecker): boolean {
+  const e = unwrapExpression(arg);
+  if (ts.isObjectLiteralExpression(e) || ts.isNewExpression(e)) return true;
+  if (ts.isStringLiteralLike(e) || ts.isTemplateExpression(e)) return false;
+  const isObject = (t: ts.Type) => (t.flags & ts.TypeFlags.Object) !== 0;
+  const type = checker.getTypeAtLocation(e);
+  // `any`, `unknown`, a string or a union with a string in it: it may be the name
+  return type.isUnion() ? type.types.every((t) => isObject(t) || (t.flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)) !== 0) && type.types.some(isObject) : isObject(type);
+}
+
+function trackedArgumentFor(call: ts.CallExpression, preset: ResolvedSinkRule, checker: ts.TypeChecker): TrackedArgument | null {
+  const first = call.arguments[preset.nameArg];
+  const rule =
+    preset.nameArgAfterObject !== undefined && first !== undefined && holdsObject(first, checker)
+      ? { ...preset, nameArg: preset.nameArgAfterObject }
+      : preset;
   const arg = call.arguments[rule.nameArg];
   if (!arg) return null;
   const literal = unwrapExpression(arg);
@@ -392,7 +408,7 @@ export function createConfiguredSinkDetector(rules: readonly ResolvedSinkRule[])
         ) {
           continue;
         }
-        const tracked = trackedArgumentFor(call, rule);
+        const tracked = trackedArgumentFor(call, rule, checker);
         if (tracked) return { call, trackedArguments: [tracked] };
       }
       return null;

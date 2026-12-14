@@ -280,8 +280,8 @@ describe("printable", () => {
 describe("plugin notes", () => {
   it("lists each file with what the plugin said, singular for one file", () => {
     expect(formatPluginNotes([], "/p")).toEqual([]);
-    expect(formatPluginNotes([{ file: "/p/a.html", reason: "r1" }], "/p")).toEqual(["Notes from plugins on 1 file:", "  a.html: r1"]);
-    expect(formatPluginNotes([{ file: "/p/a.html", reason: "r1" }, { file: "/p/b.html", reason: "r2" }], "/p")).toEqual(["Notes from plugins on 2 files:", "  a.html: r1", "  b.html: r2"]);
+    expect(formatPluginNotes([{ file: "/p/a.html", reason: "r1" }], "/p")).toEqual(["Notes on 1 file:", "  a.html: r1"]);
+    expect(formatPluginNotes([{ file: "/p/a.html", reason: "r1" }, { file: "/p/b.html", reason: "r2" }], "/p")).toEqual(["Notes on 2 files:", "  a.html: r1", "  b.html: r2"]);
   });
 
   it("writes the list to stderr, or nothing", () => {

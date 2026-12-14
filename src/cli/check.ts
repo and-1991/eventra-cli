@@ -6,7 +6,7 @@ import { normalizeDynamicEvents } from "../analysis/sdk/eventraSdk";
 import { requireConfig, saveConfig } from "../config/config";
 import { scanProject } from "../core/projectScanner";
 import { buildConfigFromScan } from "../core/scanResults";
-import { describeProblems, hasStrictProblems, plural, printable, reportIgnored, reportPluginNotes, reportRejectedNames, reportNothingScanned, reportPartial, reportSkipped, reportSyntaxErrors, reportUnreadComponents } from "../core/skipped";
+import { describeProblems, hasStrictProblems, plural, reportAcceptedDynamic, printable, reportIgnored, reportPluginNotes, reportRejectedNames, reportNothingScanned, reportPartial, reportSkipped, reportSyntaxErrors, reportUnreadComponents } from "../core/skipped";
 
 function diffSets(found: Set<string>, known: Set<string>): { added: string[]; removed: string[] } {
   return {
@@ -43,6 +43,7 @@ export async function check({ fix = false, strict = false }: { fix?: boolean; st
     reportSyntaxErrors(syntaxErrors);
     reportRejectedNames(rejected);
     reportPluginNotes(pluginNotes);
+    reportAcceptedDynamic(problems);
   };
   await plugins.runDynamicEventReporters(dynamic);
   const problems = { skipped, ignored, syntaxErrors, rejected, dynamic, unread, partial, nothingScanned, dynamicDeclared: normalizeDynamicEvents(config.dynamicEvents).length > 0 };

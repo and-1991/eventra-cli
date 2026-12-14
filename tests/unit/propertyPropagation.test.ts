@@ -443,13 +443,13 @@ describe("wrapper rest tuple parameter", () => {
     expect(events).not.toContain("never_the_name");
   });
 
-  it("does not follow a rest inside the tuple", async () => {
+  it("follows a rest inside the tuple read by index: others[0] is the argument after first (CLI 2.9.0)", async () => {
     const { events } = await run({
       "tracker.ts": `${sdk} export function trackNestedRest(...[first, ...others]: [string, ...string[]]) { sdk.track(others[0]); }`,
       "app.ts": `import { trackNestedRest } from "./tracker"; trackNestedRest("first_value", "other_value");`,
     });
     expect(events).not.toContain("first_value");
-    expect(events).not.toContain("other_value");
+    expect(events).toContain("other_value");
   });
 });
 
@@ -472,7 +472,7 @@ describe("unfollowed array patterns in a parameter", () => {
   }
 
   it.each([
-    ["a rest inside the tuple", `export function t(...[first, ...others]: [string, ...string[]]) { sdk.track(others[0]); }`, "sdk.track(others[0])"],
+    ["the whole rest inside the tuple", `export function t(...[first, ...others]: [string, ...string[]]) { sdk.track(others as any); }`, "sdk.track(others as any)"],
     ["a rest inside an array pattern of a parameter", `export function t([first, ...more]: string[]) { sdk.track(more[0]); }`, "sdk.track(more[0])"],
   ])("lists the call as a name that is not known: %s", async (_label, code, call) => {
     const found = await dynamic({
