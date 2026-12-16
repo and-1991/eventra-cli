@@ -56,6 +56,16 @@ vi.mock("@eventra_dev/cli-plugin-fixture-watch-partial", () => ({
   },
 }));
 
+// a plugin whose modules are scripts, as the Vue, Svelte and Astro plugins were before
+vi.mock("@eventra_dev/cli-plugin-fixture-watch-script", () => ({
+  default: {
+    id: "watch-script",
+    includeGlobs: ["**/*.scr"],
+    match: (file: string) => file.endsWith(".scr"),
+    transform: async ({ path: file, source }: { path: string; source: string }) => ({ modules: [{ path: `${file}.ts`, content: `// @ts-nocheck\n${source}` }] }),
+  },
+}));
+
 import fsExtra from "fs-extra";
 import fsPromises from "fs/promises";
 
@@ -193,6 +203,18 @@ describe("watch", () => {
     errors.length = 0;
     write("src/Big.part", "two");
     await waitFor(() => errors.join("\n").includes("src/Big.part: too large for its compiler"));
+  }, 40_000);
+
+  it("says when generated scripts declare a name twice, at start-up and again on the edit", async () => {
+    write("eventra.json", JSON.stringify({ endpoint: "", events: [], functionWrappers: [], plugins: ["@eventra_dev/cli-plugin-fixture-watch-script"], sync: { include: ["**/*.{ts,tsx,js,jsx}"], exclude: ["node_modules", "dist"] } }));
+    write("src/A.scr", `const e = "a";\n`);
+    write("src/B.scr", `const e = "b";\n`);
+    handle = await watch();
+    await sleep(1500);
+    expect(errors.join("\n")).toContain("A name is declared twice in the code built from 2 files");
+    errors.length = 0;
+    write("src/B.scr", `const e = "c";\n`);
+    await waitFor(() => errors.join("\n").includes("src/B.scr: line 2: Cannot redeclare"));
   }, 40_000);
 
   it("says once about a new component file that nothing reads", async () => {

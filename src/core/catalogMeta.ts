@@ -107,7 +107,7 @@ export async function collectCatalogMeta(config: EventraConfig): Promise<Catalog
   const withBranch = (meta: CatalogMeta): CatalogMeta => (branch ? { ...meta, branch } : meta);
 
   try {
-    const { engine, plugins, skipped, unread, partial, ignored, syntaxErrors, files } = await scanProject(config);
+    const { engine, plugins, skipped, unread, partial, redeclarations, ignored, syntaxErrors, files } = await scanProject(config);
     const scanned = engine.getAllEvents();
     const dynamic = engine.getAllDynamicOccurrences();
     const dynamicCount = countUnresolved(dynamic);
@@ -122,6 +122,7 @@ export async function collectCatalogMeta(config: EventraConfig): Promise<Catalog
       dynamic,
       unread,
       partial,
+      redeclarations,
       nothingScanned: files.length === 0,
       dynamicDeclared: normalizeDynamicEvents(config.dynamicEvents).length > 0,
     };

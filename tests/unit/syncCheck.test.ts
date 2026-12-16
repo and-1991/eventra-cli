@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
     unread?: Array<{ extension: string; plugin: string; files: string[] }>;
     files?: string[];
     partial?: Array<{ file: string; reason: string }>;
+    redeclarations?: Array<{ file: string; reason: string }>;
     dynamic?: Array<Record<string, unknown>>;
     identity?: { identityCalls: number; trackCalls: number; trackCallsWithUser: number };
   },
@@ -52,6 +53,7 @@ vi.mock("../../src/core/projectScanner", () => ({
     notes: state.scan!.notes ?? [],
     unread: state.scan!.unread ?? [],
     partial: state.scan!.partial ?? [],
+    redeclarations: state.scan!.redeclarations ?? [],
     files: state.scan!.files ?? ["/p/src/a.ts"],
     results: new Map(),
   }),
@@ -167,6 +169,29 @@ describe("files a plugin read only in part", () => {
     await check({ strict: true });
     expect(printed(log)).not.toContain("All good");
     expect(printed(err)).toContain("read only in part");
+    expect(exit).toHaveBeenCalledWith(1);
+  });
+});
+
+describe("files whose generated code declares a name twice", () => {
+  const CLASH = [{ file: "/p/src/B.vue", reason: "line 2: Cannot redeclare block-scoped variable 'e'." }];
+
+  it("sync names them, keeps the known events, counts the scan as not clean and --strict fails", async () => {
+    state.scan = { events: ["new.event"], wrappers: [], skipped: [], redeclarations: CLASH };
+    await sync({ strict: true });
+    expect(state.saved[0].events).toEqual(["kept.event", "new.event", "old.event"]);
+    expect(printed(err)).toContain("A name is declared twice in the code built from 1 file");
+    expect(printed(err)).toContain("src/B.vue: line 2: Cannot redeclare block-scoped variable 'e'.");
+    expect(printed(err)).toContain("1 file with a name declared twice");
+    expect(process.exitCode).toBe(1);
+  });
+
+  it("check does not call it good, does not call known events removed, and --strict fails", async () => {
+    state.scan = { events: ["old.event"], wrappers: ["oldWrapper"], skipped: [], redeclarations: CLASH };
+    await check({ strict: true });
+    expect(printed(log)).not.toContain("All good");
+    expect(printed(log)).not.toContain("- kept.event");
+    expect(printed(err)).toContain("declared twice");
     expect(exit).toHaveBeenCalledWith(1);
   });
 });

@@ -37,6 +37,8 @@ export interface ProjectScanResult {
   readonly unread: readonly UnreadComponents[];
   /** Files a plugin read only in part (a template too large for its compiler): some of their events are missing. */
   readonly partial: readonly SkippedFile[];
+  /** Files whose generated code declares a name twice: what the scan read for that name may be the other declaration's. */
+  readonly redeclarations: readonly SkippedFile[];
 }
 
 const COMPONENT_PLUGINS: Readonly<Record<string, string>> = {
@@ -65,6 +67,28 @@ export function syntaxErrorOf(file: string, moduleName: string, parsed: Processe
   // not shown. The expressions there are copied as the user wrote them: a broken one (an Astro
   // `onclick={() => track("x"}`, which the Astro compiler lets through) used to go unreported.
   return { file, reason: `the code built from the template does not parse (${error.message}): check the expressions in the template` };
+}
+
+/**
+ * The redeclaration a plugin's generated module holds, as a problem of the user's file, or undefined. Only a
+ * generated module is looked at: the user's own `.ts` files show the same error in their editor, a generated one
+ * is never seen. The checker still answers for a name declared twice, with the first declaration, so the event
+ * read through that name can be another one's and nothing else would say so. One entry per module: the first
+ * error, and how many more there are. Read after the analysis, on the program it used.
+ */
+export function redeclarationOf(file: string, moduleName: string, engine: EventraEngine, plugins: PluginRegistry): SkippedFile | undefined {
+  if (moduleName === file) return undefined;
+  const { isModule, errors } = engine.getRedeclarations(getVirtualFile(path.resolve(moduleName)));
+  if (errors.length === 0) return undefined;
+  const [first] = errors;
+  const more = errors.length > 1 ? ` (and ${errors.length - 1} more)` : "";
+  const angularTemplate = moduleName.toLowerCase().endsWith(".html.ts");
+  const where = !angularTemplate && plugins.isUserWrittenLine(moduleName, first.line) ? `line ${first.line}: ` : "in the code built from the template: ";
+  // a module that is not one shares its top-level names with every other such file: the clash is the plugin's
+  const cause = isModule
+    ? "the events read through that name may be the other declaration's"
+    : "the code built from this file is not a module, so its top-level names are shared with other files and the events read through them may come from another file; update the plugin that reads it";
+  return { file, reason: `${where}${first.message.replace(/\.$/, "")}${more}; ${cause}` };
 }
 
 /** The plugin that would read a component file nothing reads, or undefined when the file is not one or something reads it. */
@@ -157,6 +181,8 @@ export async function scanProject(config: EventraConfig): Promise<ProjectScanRes
   const skipped: SkippedFile[] = [];
   const ignored: SkippedFile[] = [];
   const syntaxErrors: SkippedFile[] = [];
+  // generated modules and the file each came from, looked at for redeclarations once the analysis is done
+  const generated: { readonly file: string; readonly moduleName: string }[] = [];
   const limit = fileLimit(config.sync.maxFileSize);
 
   for (const file of files) {
@@ -189,6 +215,7 @@ export async function scanProject(config: EventraConfig): Promise<ProjectScanRes
         const parsed = parsedFiles[index];
         const syntaxError = syntaxErrorOf(file, virtualFile.fileName, parsed, plugins);
         if (syntaxError) syntaxErrors.push(syntaxError);
+        if (virtualFile.fileName !== file) generated.push({ file, moduleName: virtualFile.fileName });
         const scanPath = path.resolve(virtualFile.fileName);
         cache.set(scanPath, parsed);
         toScan.add(scanPath);
@@ -216,6 +243,12 @@ export async function scanProject(config: EventraConfig): Promise<ProjectScanRes
     skipped.push({ file: source, reason });
   }
 
+  const redeclarations: SkippedFile[] = [];
+  for (const { file, moduleName } of generated) {
+    const redeclaration = redeclarationOf(file, moduleName, engine, plugins);
+    if (redeclaration) redeclarations.push(redeclaration);
+  }
+
   const results = new Map<string, ScanResult>();
   for (const file of toScan) {
     results.set(file, engine.getScanResult(getVirtualFile(file)));
@@ -231,6 +264,7 @@ export async function scanProject(config: EventraConfig): Promise<ProjectScanRes
     syntaxErrors,
     unread: await findUnreadComponents(config, plugins),
     partial: plugins.getPartialFiles(),
+    redeclarations,
     notes: [...plugins.getPluginNotes(), ...(await findUnscannedHtml(config, plugins))],
   };
 }

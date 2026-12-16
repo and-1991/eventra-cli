@@ -19,6 +19,9 @@ import { WrapperRegistry } from "../analysis/symbols/wrapperRegistry";
 import { createBuiltinPluginRegistry } from "../plugin/loadPlugins";
 import type { PluginRegistry } from "../plugin/registry";
 
+// "Duplicate identifier", "Cannot redeclare block-scoped variable": see getRedeclarations
+const REDECLARATION_CODES: ReadonlySet<number> = new Set([2300, 2451]);
+
 const TOO_DEEP = TOO_DEEP_REASON;
 
 
@@ -379,6 +382,38 @@ export class EventraEngine {
     }
     this.fileResults.set(normalized, result);
     return result;
+  }
+
+  /**
+   * The redeclaration errors TypeScript reports in a file of the program: "Cannot redeclare block-scoped
+   * variable" (2451) and "Duplicate identifier" (2300). Type errors in general do not change what the scan
+   * finds, these do: the checker still resolves the name, to the first declaration, so the value read for it
+   * can be another declaration's, even one in another file when the file is not a module. Lines are 1-based,
+   * one error per line.
+   *
+   * Plugins start their modules with `// @ts-nocheck`, and for such a file `program.getSemanticDiagnostics`
+   * returns nothing at all. The errors are still there, outside the public typings: the binder keeps the ones
+   * within the file (`bindDiagnostics`), and the checker the ones between files, which it finds when it merges
+   * the global scope (its own `getDiagnostics`). Without them (another TypeScript), the public call is used.
+   */
+  getRedeclarations(fileName: string): { readonly isModule: boolean; readonly errors: readonly { readonly line: number; readonly message: string }[] } {
+    const source = this.compiler.getSourceFile(this.normalize(fileName)) as (ts.SourceFile & { readonly bindDiagnostics?: readonly ts.Diagnostic[] }) | undefined;
+    if (!source) return { isModule: true, errors: [] };
+    const checker = this.compiler.getChecker() as ts.TypeChecker & { getDiagnostics?: (file: ts.SourceFile) => readonly ts.Diagnostic[] };
+    const diagnostics =
+      typeof checker.getDiagnostics === "function" && Array.isArray(source.bindDiagnostics)
+        ? [...source.bindDiagnostics, ...checker.getDiagnostics(source)]
+        : this.compiler.getProgram().getSemanticDiagnostics(source);
+    const errors = new Map<number, string>();
+    for (const diagnostic of diagnostics) {
+      if (!REDECLARATION_CODES.has(diagnostic.code) || diagnostic.file !== source || diagnostic.start === undefined) continue;
+      const line = source.getLineAndCharacterOfPosition(diagnostic.start).line + 1;
+      if (!errors.has(line)) errors.set(line, ts.flattenDiagnosticMessageText(diagnostic.messageText, " "));
+    }
+    return {
+      isModule: ts.isExternalModule(source),
+      errors: [...errors].sort(([a], [b]) => a - b).map(([line, message]) => ({ line, message })),
+    };
   }
 
   /** Files the analysis could not finish because their code nests too deeply (a stack overflow), with the reason. */

@@ -6,7 +6,7 @@ import { normalizeDynamicEvents } from "../analysis/sdk/eventraSdk";
 import { requireConfig, saveConfig } from "../config/config";
 import { scanProject } from "../core/projectScanner";
 import { buildConfigFromScan } from "../core/scanResults";
-import { describeProblems, hasStrictProblems, plural, reportAcceptedDynamic, printable, reportIgnored, reportPluginNotes, reportRejectedNames, reportNothingScanned, reportPartial, reportSkipped, reportSyntaxErrors, reportUnreadComponents } from "../core/skipped";
+import { describeProblems, hasStrictProblems, plural, reportAcceptedDynamic, printable, reportIgnored, reportPluginNotes, reportRejectedNames, reportNothingScanned, reportPartial, reportRedeclarations, reportSkipped, reportSyntaxErrors, reportUnreadComponents } from "../core/skipped";
 
 function diffSets(found: Set<string>, known: Set<string>): { added: string[]; removed: string[] } {
   return {
@@ -32,7 +32,7 @@ export async function check({ fix = false, strict = false }: { fix?: boolean; st
   const config = await requireConfig();
   if (!config) return;
   console.log(chalk.blue("Checking events and function wrappers..."));
-  const { engine, plugins, skipped, ignored, syntaxErrors, unread, partial, files, notes: pluginNotes } = await scanProject(config);
+  const { engine, plugins, skipped, ignored, syntaxErrors, unread, partial, redeclarations, files, notes: pluginNotes } = await scanProject(config);
   const nothingScanned = files.length === 0;
   const rejected = plugins.attributeToSources(engine.getAllRejectedNames());
   const dynamic = engine.getAllDynamicOccurrences();
@@ -41,15 +41,16 @@ export async function check({ fix = false, strict = false }: { fix?: boolean; st
     reportUnreadComponents(unread);
     reportPartial(partial);
     reportSyntaxErrors(syntaxErrors);
+    reportRedeclarations(redeclarations);
     reportRejectedNames(rejected);
     reportPluginNotes(pluginNotes);
     reportAcceptedDynamic(problems);
   };
   await plugins.runDynamicEventReporters(dynamic);
-  const problems = { skipped, ignored, syntaxErrors, rejected, dynamic, unread, partial, nothingScanned, dynamicDeclared: normalizeDynamicEvents(config.dynamicEvents).length > 0 };
+  const problems = { skipped, ignored, syntaxErrors, rejected, dynamic, unread, partial, redeclarations, nothingScanned, dynamicDeclared: normalizeDynamicEvents(config.dynamicEvents).length > 0 };
   const notes = describeProblems(problems);
   const strictFailure = strict && hasStrictProblems(problems);
-  const incomplete = skipped.length > 0 || unread.length > 0 || partial.length > 0 || nothingScanned;
+  const incomplete = skipped.length > 0 || unread.length > 0 || partial.length > 0 || redeclarations.length > 0 || nothingScanned;
 
   const foundEvents = new Set(engine.getAllEvents());
   const knownEvents = new Set(config.events ?? []);
@@ -111,7 +112,7 @@ export async function check({ fix = false, strict = false }: { fix?: boolean; st
   if (notes.length > 0) {
     // the events match, but a scan with problems proves less than a clean one: do not call it good
     console.log(chalk.yellow(`${hasDiff ? "Drift found, and the" : "No drift, but the"} scan was not clean: ${notes.join(", ")}.`));
-    if (!strict) console.error(chalk.gray("Use --strict to fail on skipped files, syntax errors, rejected names, dynamic names and files over the size limit."));
+    if (!strict) console.error(chalk.gray("Use --strict to fail on skipped files, syntax errors, names declared twice, rejected names, dynamic names and files over the size limit."));
   }
 
   if (hasDiff || strictFailure) {

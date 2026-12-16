@@ -210,6 +210,12 @@ describe("describeProblems and hasStrictProblems", () => {
     expect(hasStrictProblems(clean)).toBe(false);
   });
 
+  it("counts a file with a name declared twice, and a scan without the field is clean", () => {
+    expect(describeProblems({ ...clean, redeclarations: [file] })).toEqual(["1 file with a name declared twice"]);
+    expect(hasStrictProblems({ ...clean, redeclarations: [file] })).toBe(true);
+    expect(hasStrictProblems({ ...clean, redeclarations: undefined })).toBe(false);
+  });
+
   it("has one phrase per kind, singular for one and plural for more, in the order they are reported", () => {
     expect(
       describeProblems({ skipped: [file], syntaxErrors: [file], rejected: [rejectedName()], dynamic: [occurrence([])], ignored: [file] }),

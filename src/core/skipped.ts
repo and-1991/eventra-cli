@@ -191,6 +191,8 @@ export interface ScanProblems {
   readonly nothingScanned?: boolean;
   /** Files a plugin read only in part: the events in the part it left out are missing. */
   readonly partial?: readonly SkippedFile[];
+  /** Files whose generated code declares a name twice: an event read through it may be another one's. */
+  readonly redeclarations?: readonly SkippedFile[];
 }
 
 /** Prints one note (stderr) for the files a plugin read only in part. */
@@ -199,6 +201,25 @@ export function reportPartial(partial: readonly SkippedFile[], cwd: string = pro
   const files = new Set(partial.map((item) => item.file)).size;
   const lines = [`${files} file${files === 1 ? " was" : "s were"} read only in part (the events in what was left out are not in this scan):`];
   for (const { file, reason } of partial) lines.push(`  ${relativeTo(cwd, file)}: ${printable(reason)}`);
+  console.error(chalk.yellow(lines.join("\n")));
+}
+
+/**
+ * Files whose generated code declares a name twice (TypeScript's "Cannot redeclare block-scoped variable" or
+ * "Duplicate identifier"). They are analysed, but the checker resolves such a name to its first declaration, so
+ * an event read through it may be the wrong one and another one missing.
+ */
+export function formatRedeclarations(redeclarations: readonly SkippedFile[], cwd: string): string[] {
+  if (redeclarations.length === 0) return [];
+  const lines = [`A name is declared twice in the code built from ${plural(redeclarations.length, "file")} (an event read through it may be the wrong one):`];
+  for (const { file, reason } of redeclarations) lines.push(`  ${relativeTo(cwd, file)}: ${printable(reason)}`);
+  return lines;
+}
+
+/** Prints one note (stderr) for the files of formatRedeclarations. */
+export function reportRedeclarations(redeclarations: readonly SkippedFile[], cwd: string = process.cwd()): void {
+  const lines = formatRedeclarations(redeclarations, cwd);
+  if (lines.length === 0) return;
   console.error(chalk.yellow(lines.join("\n")));
 }
 
@@ -231,6 +252,7 @@ export function describeProblems(problems: ScanProblems): string[] {
   add(unreadCount(problems), "component file not read (no plugin)", "component files not read (no plugin)");
   add(new Set((problems.partial ?? []).map((item) => item.file)).size, "file read only in part", "files read only in part");
   add(problems.syntaxErrors.length, "file with a syntax error", "files with syntax errors");
+  add((problems.redeclarations ?? []).length, "file with a name declared twice", "files with a name declared twice");
   add(written(problems.rejected).length, "event name the CLI cannot accept", "event names the CLI cannot accept");
   if (!problems.dynamicDeclared) add(unresolvedDynamic(problems).length, "dynamic event name", "dynamic event names");
   add(problems.ignored.length, "file over the size limit", "files over the size limit");
@@ -266,6 +288,7 @@ export function hasStrictProblems(problems: ScanProblems): boolean {
     unreadCount(problems) > 0 ||
     (problems.partial ?? []).length > 0 ||
     problems.syntaxErrors.length > 0 ||
+    (problems.redeclarations ?? []).length > 0 ||
     written(problems.rejected).length > 0 ||
     problems.ignored.length > 0 ||
     (!problems.dynamicDeclared && unresolvedDynamic(problems).length > 0)

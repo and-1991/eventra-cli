@@ -364,3 +364,29 @@ describe("plain .html files with event attributes", () => {
     expect((await scanProject(config({ plugins: ["@eventra_dev/cli-plugin-fixture-src"] } as Partial<EventraConfig>))).notes).toEqual([]);
   });
 });
+
+// a plugin whose modules are scripts (no import, no export), as the Vue, Svelte and Astro plugins were before
+vi.mock("@eventra_dev/cli-plugin-fixture-script", () => ({
+  default: {
+    id: "script",
+    includeGlobs: ["**/*.scr"],
+    match: (file: string) => file.endsWith(".scr"),
+    transform: async ({ path: file, source }: { path: string; source: string }) => ({ modules: [{ path: `${file}.ts`, content: `// @ts-nocheck\n${source}` }] }),
+  },
+}));
+
+describe("scanProject: a name declared twice in generated code", () => {
+  it("lists both files when two generated scripts share a top-level name", async () => {
+    write("src/A.scr", `const e = "a";\n`);
+    write("src/B.scr", `const e = "b";\n`);
+    const { redeclarations } = await scanProject(config({ plugins: ["@eventra_dev/cli-plugin-fixture-script"] }));
+    expect(redeclarations.map((r) => path.relative(cwd, r.file)).sort()).toEqual(["src/A.scr", "src/B.scr"]);
+    expect(redeclarations[0].reason).toContain("is not a module");
+  });
+
+  it("lists nothing for a plain .ts file or a generated module with no clash", async () => {
+    write("src/a.ts", `const e = 1;\nconst e = 2;\n`);
+    write("src/C.scr", `const c = "c";\nexport {};\n`);
+    expect((await scanProject(config({ plugins: ["@eventra_dev/cli-plugin-fixture-script"] }))).redeclarations).toEqual([]);
+  });
+});

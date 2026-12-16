@@ -31,6 +31,7 @@ function fakeScan(events: string[], skipped: unknown[] = [], dynamic: string[][]
     ignored: [],
     syntaxErrors: [],
     partial: [],
+    redeclarations: [],
     files: ["/p/a.ts"],
     ...extra,
   });
@@ -224,7 +225,7 @@ describe("collectCatalogMeta", () => {
   });
 
   it("is incomplete when a file was over the size limit, had a syntax error, or nothing matched at all", async () => {
-    for (const extra of [{ partial: [{ file: "a.astro", reason: "x" }] }, { ignored: [{ file: "big.js", reason: "file is larger than 2 MB" }] }, { syntaxErrors: [{ file: "a.ts", reason: "line 1" }] }, { files: [] }]) {
+    for (const extra of [{ partial: [{ file: "a.astro", reason: "x" }] }, { ignored: [{ file: "big.js", reason: "file is larger than 2 MB" }] }, { syntaxErrors: [{ file: "a.ts", reason: "line 1" }] }, { redeclarations: [{ file: "A.vue", reason: "line 2" }] }, { files: [] }]) {
       fakeScan(["a"], [], [], [], extra);
       expect((await collectCatalogMeta(config(["a"]))).complete).toBe(false);
     }

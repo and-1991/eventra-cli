@@ -19,11 +19,12 @@ import {
   reportSyntaxErrors,
   reportSkipped,
   reportPartial,
+  reportRedeclarations,
   reportUnreadComponents,
   skippedFrom,
   type UnreadComponents,
 } from "../core/skipped";
-import { findUnreadComponents, syntaxErrorOf, unreadComponentFor } from "../core/projectScanner";
+import { findUnreadComponents, redeclarationOf, syntaxErrorOf, unreadComponentFor } from "../core/projectScanner";
 import { fileLimit, isOversized, oversizedReason } from "../core/fileLimits";
 import { getVirtualFile } from "../filesystem/getVirtualFile";
 import { printable } from "../core/printable";
@@ -81,6 +82,17 @@ export async function watch(): Promise<WatchHandle | undefined> {
   let saved = config;
   // component files no plugin reads: like skipped files, they mean the scan is partial, so known events stay
   let unread: UnreadComponents[] = [];
+  // what the analysis just read for these files' generated modules: a name declared twice (see redeclarationOf)
+  const redeclarationsIn = (sources: Iterable<string>): SkippedFile[] => {
+    const found: SkippedFile[] = [];
+    for (const source of sources) {
+      for (const virtualPath of plugins.getVirtualPathsForSource(source)) {
+        const redeclaration = redeclarationOf(source, virtualPath, engine, plugins);
+        if (redeclaration) found.push(redeclaration);
+      }
+    }
+    return found;
+  };
   const persist = async (): Promise<void> => {
     saved = await persistScanResults(saved, engine, { preserveKnown: skippedNow.size > 0 || unread.length > 0 || plugins.getPartialFiles().length > 0 });
   };
@@ -138,6 +150,7 @@ export async function watch(): Promise<WatchHandle | undefined> {
   );
   await persist();
   reportRejectedNames(plugins.attributeToSources(engine.getAllRejectedNames()));
+  reportRedeclarations(redeclarationsIn(sourceFiles));
 
   const initialEvents = engine.getAllEvents();
   const initialWrappers = engine.getAllFunctionWrappers();
@@ -264,6 +277,7 @@ export async function watch(): Promise<WatchHandle | undefined> {
     reportSyntaxErrors(syntaxErrorsThisRun);
     // a file that is now read only in part says so when it becomes so, not only at start-up
     reportPartial(plugins.getPartialFiles().filter((partial) => batch.some((changed) => normalize(changed) === normalize(partial.file))));
+    reportRedeclarations(redeclarationsIn(batch.filter((file) => sourceFiles.has(file))));
     syncOutsideDeps();
 
     // a batch of imported-only files that changed nothing about the result is not worth a write or a log line
